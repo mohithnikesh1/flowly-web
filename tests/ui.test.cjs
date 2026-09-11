@@ -20,11 +20,11 @@ class Element {
   querySelectorAll(selector){return this.descendants().filter(n=>selector==='[data-view]'?Boolean(n.dataset.view):selector==='[data-page]'?Boolean(n.dataset.page):selector==='[data-icon]'?Boolean(n.dataset.icon):selector.startsWith('.')?n.className.split(' ').includes(selector.slice(1)):selector.startsWith('#')?n.id===selector.slice(1):selector==='button'?n.tagName==='BUTTON':n.tagName===selector.toUpperCase());}
   querySelector(s){return this.querySelectorAll(s)[0]||null;}
 }
-async function createUI(){
+async function createUI(preview=false){
   const fixture=setup(),{client,date,uid}=fixture;client.tables.tasks[0].title='Review circuit notes';
   client.tables.goals.push({id:'g2',user_id:uid,status:'active',goal_type:'avoidance',title:'Avoid scrolling',start_date:date,created_at:new Date().toISOString()});
   client.auth.onAuthStateChange=()=>{};client.auth.signOut=async()=>({error:null});
-  const body=new Element('body'), ids={};
+  const body=new Element('body'), ids={};if(preview)body.dataset.preview='true';
   const html=fs.readFileSync(require('node:path').join(__dirname,'..','app.html'),'utf8');
   const idNames=[...html.matchAll(/\bid="([^"]+)"/g)].map(m=>m[1]);
   for(const id of idNames){const e=new Element(id==='editor-form'?'form':id.includes('button')||['new-goal','save-editor','close-editor','cancel-editor'].includes(id)?'button':'div');e.id=id;ids[id]=e;body.append(e);}
@@ -39,7 +39,7 @@ async function createUI(){
     *[Symbol.iterator](){for(const n of this.fields)yield[n.name,String(n.value)];}getAll(name){return this.fields.filter(n=>n.name===name).map(n=>String(n.value));}
   }
   const context=vm.createContext({document,console,Intl,Date,Map,Set,Array,Object,Number,String,Boolean,Math,Error,Promise,FormData:MockFormData,setTimeout:()=>0,clearTimeout(){},setInterval:()=>0,supabase:{createClient:()=>client},SUPABASE_URL:'https://example.invalid',SUPABASE_PUBLISHABLE_KEY:'sb_publishable_fixture',location:{replace(){}},confirm:()=>true});
-  for(const file of ['planner-core.js','planner-data.js','app.js'])vm.runInContext(fs.readFileSync(require('node:path').join(__dirname,'..',file),'utf8'),context,{filename:file});
+  for(const file of ['planner-core.js',preview?'preview-data.js':'planner-data.js','app.js'])vm.runInContext(fs.readFileSync(require('node:path').join(__dirname,'..',file),'utf8'),context,{filename:file});
   for(let i=0;i<100;i++){if(vm.runInContext('initialized',context))break;await new Promise(r=>setTimeout(r,1));}
   assert.equal(vm.runInContext('initialized',context),true,ids['startup-message'].textContent);
   return{...fixture,context,document,ids,tabs,body};
@@ -95,4 +95,14 @@ test('reduced motion suppresses animation API while keeping actions available',a
   const u=await createUI();u.ids['reduce-motion'].checked=true;await u.ids['reduce-motion'].fire('change');
   u.context.animationCalls=0;await vm.runInContext("motion({animate(){animationCalls++;return{finished:Promise.resolve()}}},[{opacity:0},{opacity:1}])",u.context);
   assert.equal(u.context.animationCalls,0);assert.match(u.document.documentElement.className,/reduce-motion/);
+});
+
+// The downloadable demo uses the real app with a disconnected in-memory adapter.
+test('sample preview initializes without Supabase and supports complete/undo',async()=>{
+  const u=await createUI(true);assert.match(u.ids['account-name'].textContent,/Mohith/);
+  const rows=u.ids['day-agenda'].querySelectorAll('.agenda-row');assert.equal(rows.length,4);
+  await rows[0].querySelector('.check-button').click();assert.equal(u.ids['day-summary'].textContent,'1 of 4 complete');
+  await u.ids['day-agenda'].querySelector('.completed-section').querySelector('.check-button').click();
+  assert.equal(u.ids['day-summary'].textContent,'0 of 4 complete');
+  assert.equal(vm.runInContext('LOGIN_PAGE',u.context),'preview-login.html');
 });

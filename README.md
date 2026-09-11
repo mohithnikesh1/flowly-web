@@ -31,3 +31,6 @@ No AI is included in Phase 1. Keep OpenAI and Supabase privileged keys out of th
 
 ## UI redesign
 The Quiet Precision interface combines charcoal/lavender styling, a daily timeline, responsive navigation and reduced-motion-aware animations. See `UI_UPDATE.md` for installation. This UI update needs no additional SQL beyond the existing Phase 1 prerequisite.
+
+## Optional fluid motion update
+See [FLUID_UPDATE.md](FLUID_UPDATE.md). Open `preview-login.html` locally for a disconnected sample preview; `index.html` remains the real login entry.

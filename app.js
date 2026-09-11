@@ -1,6 +1,7 @@
 /* Goal Planner Phase 1. No AI, secrets, build tools or additional paid services. */
 'use strict';
 const C = PlannerCore;
+const LOGIN_PAGE = document.body.dataset.preview === 'true' ? 'preview-login.html' : 'index.html';
 const client = supabase.createClient(SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY);
 const db = new PlannerData(client);
 const $ = id => document.getElementById(id);
@@ -27,8 +28,8 @@ function icon(name){const wrap=el('span','icon-wrap');wrap.setAttribute('aria-hi
 function hydrateIcons(){document.querySelectorAll('[data-icon]').forEach(e=>e.replaceChildren(icon(e.dataset.icon)));}
 let toastTimer, celebrationTimer, progressValues=new Map(), nextProgressValues=new Map();
 function reducedMotion(){return $('reduce-motion').checked || (typeof matchMedia==='function' && matchMedia('(prefers-reduced-motion: reduce)').matches);}
-function motion(element,frames,options={}){if(!element?.animate||reducedMotion())return Promise.resolve();return element.animate(frames,{duration:220,easing:'cubic-bezier(.22,1,.36,1)',...options}).finished.catch(()=>{});}
-function enter(element){return motion(element,[{opacity:.25,transform:'translateY(7px)'},{opacity:1,transform:'translateY(0)'}]);}
+function motion(element,frames,options={}){if(!element?.animate||reducedMotion())return Promise.resolve();if(typeof PlannerMotion!=='undefined')return PlannerMotion.animate(element,frames,{duration:300,easing:'cubic-bezier(.22,1,.36,1)',...options});return element.animate(frames,{duration:220,easing:'cubic-bezier(.22,1,.36,1)',...options}).finished.catch(()=>{});}
+function enter(element){if(typeof PlannerMotion!=='undefined')return PlannerMotion.spring(element,{y:12,scale:1},420);return motion(element,[{opacity:.25,transform:'translateY(7px)'},{opacity:1,transform:'translateY(0)'}]);}
 function status(message = '', error = false) {
   clearTimeout(toastTimer);const box=$('page-status');box.textContent=message;box.className=error?'error':'muted';
   if(message)motion(box,[{opacity:0},{opacity:1}],{duration:150});
@@ -46,7 +47,7 @@ function renderPage(){
   $('planning-view').hidden=!['today','calendar'].includes(ui.page);
   ['goals','progress','settings'].forEach(page=>$(page+'-view').hidden=ui.page!==page);
   document.querySelectorAll('[data-page]').forEach(b=>{if(b.dataset.page===ui.page)b.setAttribute('aria-current','page');else b.removeAttribute('aria-current');});
-  const name=ui.page.charAt(0).toUpperCase()+ui.page.slice(1);$('page-name').textContent=name;document.title=name+' · Goal Planner';
+  const name=ui.page.charAt(0).toUpperCase()+ui.page.slice(1);$('page-name').textContent=name;document.title=name+' · Goal Planner';const glow=document.querySelector('.ambient-header');if(glow)glow.hidden=ui.page!=='today';if(typeof PlannerMotion!=='undefined')PlannerMotion.highlights();
 }
 function setPage(page){
   if(ui.busy||!initialized)return;
@@ -78,7 +79,7 @@ function setBusy(value) {
   $('planner').setAttribute('aria-busy', String(value));
   $('quick-task').disabled=value||!initialized; $('detail-content').inert=value; $('saving-indicator').hidden=!value;
 }
-async function refresh() { await db.refresh(horizon()); render(); }
+async function refresh() { await db.refresh(horizon()); const layout=typeof PlannerMotion!=='undefined'?PlannerMotion.capture():null;render();if(layout)PlannerMotion.reflow(layout); }
 async function change(action, message = 'Saved.', afterSave = null) {
   if (ui.busy) return;
   const focusedOccurrence=document.activeElement?.closest?.('[data-occurrence]')?.dataset.occurrence;
@@ -99,23 +100,23 @@ function progressBar(value,label,key=label){
   track.setAttribute('role','progressbar');track.setAttribute('aria-valuemin','0');track.setAttribute('aria-valuemax','100');track.setAttribute('aria-valuenow',String(value));track.setAttribute('aria-label',label);
   fill.style.width=value+'%';track.append(fill);nextProgressValues.set(key,value);
   const previous=progressValues.get(key)??0;
-  if(value>0&&previous!==value&&typeof requestAnimationFrame==='function')requestAnimationFrame(()=>{motion(fill,[{transform:`scaleX(${previous/value})`},{transform:'scaleX(1)'}],{duration:420});});
+  if(previous!==value&&typeof requestAnimationFrame==='function')requestAnimationFrame(()=>{motion(fill,[{width:previous+'%'},{width:value+'%'}],{duration:520});});
   return track;
 }
 function sectionDetails(parent, label, key, build) {
   const details = el('details', 'nested-section'); details.open = ui.opened.has(key);
   details.append(el('summary', '', label)); const content = el('div', 'nested-content'); build(content); details.append(content);
   details.addEventListener('toggle', () => { if (!details.isConnected) return; details.open ? ui.opened.add(key) : ui.opened.delete(key); });
-  parent.append(details);
+  parent.append(details);if(typeof PlannerMotion!=='undefined')PlannerMotion.expand(details);
 }
 function occurrenceRow(occ) {
   const task=taskById(occ.task_id),goal=goalById(task.goal_id),milestone=db.data.milestones.find(m=>m.id===task.milestone_id);
-  const row=el('article',`agenda-row state-${occ.status}`),body=el('div','row-copy');row.dataset.occurrence=occ.id;
+  const row=el('article',`agenda-row state-${occ.status}`),body=el('div','row-copy');row.dataset.occurrence=occ.id;row.dataset.motionKey='occurrence:'+occ.id;
   body.append(el('h3','',task.title),el('p','muted',`${timeLabel(occ.scheduled_time)} · ${goal.title}${milestone?' / '+milestone.title:''}`));
   if(occ.note)body.append(el('p','muted',occ.note));
   const update=state=>change(()=>db.update('task_occurrences',occ.id,{status:state,completed_at:state==='completed'?new Date().toISOString():null}),`Task ${state==='pending'?'reset':state}.`,async()=>{
     if(state==='completed'){ui.opened.add('completed');check.classList.add('check-success');check.replaceChildren(icon('check'));await motion(check,[{transform:'scale(.8)'},{transform:'scale(1.18)'},{transform:'scale(1)'}],{duration:240});}
-    await motion(row,[{opacity:1,transform:'translateX(0)'},{opacity:0,transform:'translateX(10px)'}],{duration:160});
+    // Keep the saved row visible until refresh can move it to its new position.
   });
   const complete=occ.status==='completed',check=button('',()=>update(complete?'pending':'completed'),'check-button'+(complete?' checked':''));
   check.setAttribute('aria-label',(complete?'Mark incomplete: ':'Complete: ')+task.title);check.setAttribute('aria-pressed',String(complete));if(complete)check.append(icon('check'));
@@ -135,7 +136,7 @@ function renderSchedule() {
   const date = ui.date, selected = ui.selected || date, grid = $('calendar-grid'); grid.replaceChildren();
   $('schedule-heading').textContent = ui.view === 'month' ? C.dateLabel(date, { month: 'long', year: 'numeric', day: undefined }) : ui.view === 'week' ? `Week of ${C.dateLabel(C.weekStart(date))}` : C.dateLabel(date, { weekday: 'long', month: 'long', day: 'numeric' });
   $('schedule-subtitle').textContent=ui.view==='today'?(date===today()?'A little focus. A little progress.':'Your plan for this day.'):'Your time, with room for what matters.';
-  if(ui.view==='today'){const strip=el('div','week-strip');for(let i=0;i<7;i++){const d=C.addDays(C.weekStart(date),i),b=button('',()=>navigate(()=>{ui.date=d;ui.selected=d;}));b.append(el('span','date-weekday',['Mon','Tue','Wed','Thu','Fri','Sat','Sun'][i]),el('span','date-number',String(Number(d.slice(-2)))));b.setAttribute('aria-label',C.dateLabel(d,{weekday:'long',year:'numeric'}));b.setAttribute('aria-pressed',String(d===date));if(d===date)b.classList.add('is-selected');if(d===today())b.classList.add('is-today');strip.append(b);}grid.append(strip);}
+  if(ui.view==='today'){const strip=el('div','week-strip');for(let i=0;i<7;i++){const d=C.addDays(C.weekStart(date),i),b=button('',()=>navigate(()=>{ui.date=d;ui.selected=d;}));b.append(el('span','date-weekday',['Mon','Tue','Wed','Thu','Fri','Sat','Sun'][i]),el('span','date-number',String(Number(d.slice(-2)))));b.setAttribute('aria-label',C.dateLabel(d,{weekday:'long',year:'numeric'}));b.setAttribute('aria-pressed',String(d===date));if(d===date)b.classList.add('is-selected');if(d===today())b.classList.add('is-today');strip.append(b);}grid.append(strip);if(typeof PlannerMotion!=='undefined')PlannerMotion.highlights();}
   if (ui.view !== 'today') {
     const dates = ui.view === 'week' ? Array.from({length:7}, (_,i) => C.addDays(C.weekStart(date),i)) : C.monthGrid(date);
     const wrapper = el('div', 'calendar-scroll'), calendar = el('div', `calendar ${ui.view}`);
@@ -201,7 +202,7 @@ function renderGoals(){
   const list=$('goals-list');list.replaceChildren();const goals=db.data.goals.filter(g=>ui.filter==='all'||g.status===ui.filter).sort((a,b)=>b.created_at.localeCompare(a.created_at));
   $('goal-count').textContent=goals.length+' goal'+(goals.length===1?'':'s');
   if(!goals.length)list.append(emptyState('Give your next step a direction.','Create a goal and break it into milestones you can reach.',button('New goal',()=>goalDialog(),'primary')));
-  goals.forEach(g=>{const card=el('article','goal-summary'),head=el('div','section-header'),symbol=el('span','goal-symbol '+g.goal_type);symbol.append(icon(g.goal_type==='avoidance'?'leaf':'target'));head.append(symbol,el('span','badge',names[g.status]));card.append(head,el('h3','',g.title));if(g.description)card.append(el('p','summary-description',g.description));
+  goals.forEach(g=>{const card=el('article','goal-summary');card.dataset.motionKey='goal:'+g.id;const head=el('div','section-header'),symbol=el('span','goal-symbol '+g.goal_type);symbol.append(icon(g.goal_type==='avoidance'?'leaf':'target'));head.append(symbol,el('span','badge',names[g.status]));card.append(head,el('h3','',g.title));if(g.description)card.append(el('p','summary-description',g.description));
     const p=g.goal_type==='pursuit'?C.progress(goalMilestones(g.id)):C.scoreDays(checkinDays(g));
     card.append(el('p','progress-label',g.goal_type==='pursuit'?(p.total?`${p.completed} of ${p.total} milestones · ${p.percent}%`:'No milestones yet'):`Consistency ${p.score}/100 · ${p.current} day streak`));
     if(g.goal_type==='avoidance'||p.total)card.append(progressBar(g.goal_type==='avoidance'?p.score:p.percent,g.goal_type==='avoidance'?'Avoidance consistency score':'Milestone completion',g.id));
@@ -247,7 +248,7 @@ function buildGoalCard(g){
     });
     return card;
 }
-function openGoal(g){if(ui.busy)return;ui.detailGoal=g.id;renderGoalDetail();if(!$('detail-dialog').open)$('detail-dialog').showModal();}
+function openGoal(g){if(ui.busy)return;ui.detailGoal=g.id;renderGoalDetail();if(!$('detail-dialog').open){$('detail-dialog').showModal();if(typeof PlannerMotion!=='undefined')PlannerMotion.spring($('detail-dialog'),{x:64,scale:1},480);}}
 function renderGoalDetail(){if(!ui.detailGoal)return;const g=goalById(ui.detailGoal);if(!g){$('detail-dialog').close();ui.detailGoal=null;return;}$('detail-title').textContent='Goal details';$('detail-content').replaceChildren(buildGoalCard(g));}
 function renderAvoidance(card,g) {
   const days=checkinDays(g), score=C.scoreDays(days);
@@ -307,10 +308,10 @@ function confirmChoice(title,copy,label='Confirm',destructive=false){
   if(ui.busy)return Promise.resolve(false);
   return new Promise(resolve=>{const dialog=$('confirm-dialog');$('confirm-title').textContent=title;$('confirm-copy').textContent=copy;$('accept-confirm').textContent=label;$('accept-confirm').className='primary'+(destructive?' destructive':'');let settled=false;
     const finish=async value=>{if(settled)return;settled=true;await closeDialog(dialog);resolve(value);};
-    $('cancel-confirm').onclick=()=>finish(false);$('accept-confirm').onclick=()=>finish(true);dialog.oncancel=e=>{e.preventDefault();finish(false);};dialog.showModal();$('cancel-confirm').focus();
+    $('cancel-confirm').onclick=()=>finish(false);$('accept-confirm').onclick=()=>finish(true);dialog.oncancel=e=>{e.preventDefault();finish(false);};dialog.showModal();if(typeof PlannerMotion!=='undefined')PlannerMotion.spring(dialog,{y:12,scale:.97},360);$('cancel-confirm').focus();
   });
 }
-function celebrate(){clearTimeout(celebrationTimer);const box=$('celebration');box.hidden=false;motion(box,[{opacity:0,translate:'0 14px',scale:.94},{opacity:1,translate:'0 0',scale:1}],{duration:340});celebrationTimer=setTimeout(()=>{box.hidden=true;},4000);}
+function celebrate(){clearTimeout(celebrationTimer);const box=$('celebration');box.hidden=false;if(typeof PlannerMotion!=='undefined')PlannerMotion.ripple(box);motion(box,[{opacity:0,translate:'0 14px',scale:.94},{opacity:1,translate:'0 0',scale:1}],{duration:340});celebrationTimer=setTimeout(()=>{box.hidden=true;},4000);}
 
 function recurrenceLabel(t) {
   if(t.recurrence_type==='once')return 'One time';if(t.recurrence_type==='daily')return 'Daily';if(t.recurrence_type==='every_n_days')return `Every ${t.interval_days} days`;
@@ -325,7 +326,7 @@ function field(name,label,{type='text',value='',required=false,options=null,min=
   wrap.append(lab,input);$('editor-fields').append(wrap);return input;
 }
 function openEditor(title,build,save) {
-  if(ui.busy)return;dialogNext=null;$('editor-title').textContent=title;$('editor-fields').replaceChildren();$('editor-error').textContent='';$('save-editor').textContent='Save';dialogSave=save;build();$('editor-dialog').showModal();
+  if(ui.busy)return;dialogNext=null;$('editor-title').textContent=title;$('editor-fields').replaceChildren();$('editor-error').textContent='';$('save-editor').textContent='Save';dialogSave=save;build();$('editor-dialog').showModal();if(typeof PlannerMotion!=='undefined')PlannerMotion.spring($('editor-dialog'),{x:64,scale:1},480);
 }
 function closeEditor(){if(!dialogBusy)return closeDialog($('editor-dialog'));}
 function values(){return Object.fromEntries(new FormData($('editor-form')));}
@@ -392,7 +393,7 @@ $('editor-form').addEventListener('submit',async event=>{
   finally{dialogBusy=false;$('save-editor').disabled=false;$('save-editor').textContent='Save';setBusy(false);if(!$('editor-dialog').open&&$('detail-dialog').open)$('close-detail').focus();}
 });
 $('close-editor').onclick=closeEditor;$('cancel-editor').onclick=closeEditor;$('editor-dialog').addEventListener('cancel',e=>{e.preventDefault();if(!dialogBusy)closeEditor();});
-$('new-goal').onclick=()=>goalDialog();$('goal-filter').onchange=e=>{ui.filter=e.target.value;renderGoals();};
+$('new-goal').onclick=()=>goalDialog();$('goal-filter').onchange=e=>{ui.filter=e.target.value;const before=typeof PlannerMotion!=='undefined'?PlannerMotion.capture():null;renderGoals();if(before)PlannerMotion.reflow(before);};
 $('more-overdue').onclick=()=>{ui.overdue+=15;renderOverdue();};
 $('refresh-button').onclick=()=>initialized?navigate(()=>{}):start();
 document.querySelectorAll('[data-view]').forEach(b=>b.onclick=()=>navigate(()=>{ui.view=b.dataset.view;ui.page=ui.view==='today'?'today':'calendar';ui.selected=ui.date;}));
@@ -404,11 +405,11 @@ $('detail-dialog').addEventListener('close',()=>{ui.detailGoal=null;});
 $('previous-date').onclick=()=>navigate(()=>{ui.date=ui.view==='month'?C.shiftMonth(ui.date,-1):C.addDays(ui.date,ui.view==='week'?-7:-1);ui.selected=ui.date;});
 $('next-date').onclick=()=>navigate(()=>{ui.date=ui.view==='month'?C.shiftMonth(ui.date,1):C.addDays(ui.date,ui.view==='week'?7:1);ui.selected=ui.date;});
 $('jump-today').onclick=()=>navigate(()=>{ui.date=today();ui.selected=ui.date;});
-$('logout-button').onclick=async()=>{try{const {error}=await client.auth.signOut();if(error)throw error;location.replace('index.html');}catch(e){status('Could not log out: '+e.message,true);}};
-client.auth.onAuthStateChange(event=>{if(event==='SIGNED_OUT'){$('planner').hidden=true;location.replace('index.html');}});
+$('logout-button').onclick=async()=>{try{const {error}=await client.auth.signOut();if(error)throw error;location.replace(LOGIN_PAGE);}catch(e){status('Could not log out: '+e.message,true);}};
+client.auth.onAuthStateChange(event=>{if(event==='SIGNED_OUT'){$('planner').hidden=true;location.replace(LOGIN_PAGE);}});
 async function start(){
   if(ui.busy)return;setBusy(true);$('startup-error').hidden=true;status('Opening your planner…');
-  try{if(!await db.initialize()){location.replace('index.html');return;}ui.date=ui.date||today();ui.selected=ui.selected||ui.date;$('welcome-message').textContent=db.user.email;$('settings-email').textContent=db.user.email;$('settings-timezone').textContent=db.timezone;const displayName=db.user.user_metadata?.full_name||db.user.email.split('@')[0];$('account-name').textContent=displayName;$('user-initial').textContent=displayName.slice(0,1).toUpperCase();await refresh();$('planner').hidden=false;initialized=true;lastDay=today();status('');}
+  try{if(!await db.initialize()){location.replace(LOGIN_PAGE);return;}ui.date=ui.date||today();ui.selected=ui.selected||ui.date;$('welcome-message').textContent=db.user.email;$('settings-email').textContent=db.user.email;$('settings-timezone').textContent=db.timezone;const displayName=db.user.user_metadata?.full_name||db.user.email.split('@')[0];$('account-name').textContent=displayName;$('user-initial').textContent=displayName.slice(0,1).toUpperCase();await refresh();$('planner').hidden=false;initialized=true;lastDay=today();status('');}
   catch(e){$('startup-message').textContent=e.message;$('startup-error').hidden=false;$('planner').hidden=true;status('Could not open the planner.',true);}
   finally{setBusy(false);}
 }
@@ -417,8 +418,8 @@ let lastDay=null;
 setInterval(()=>{if(!initialized||ui.busy||dialogBusy||$('editor-dialog').open||$('detail-dialog').open||$('confirm-dialog').open||document.hidden)return;const d=today();if(lastDay&&d!==lastDay)navigate(()=>{ui.date=d;ui.selected=d;});lastDay=d;},60000);
 // Motion preference is device-local only. Account and planner data remain in Supabase.
 try{$('reduce-motion').checked=localStorage.getItem('gp-reduce-motion')==='true';}catch{}
-function applyMotionPreference(){document.documentElement.classList.toggle('reduce-motion',$('reduce-motion').checked);}
-applyMotionPreference();$('reduce-motion').onchange=()=>{applyMotionPreference();try{localStorage.setItem('gp-reduce-motion',String($('reduce-motion').checked));}catch{}};
+function applyMotionPreference(){document.documentElement.classList.toggle('reduce-motion',$('reduce-motion').checked);if(typeof PlannerMotion!=='undefined')PlannerMotion.sync();}
+applyMotionPreference();$('reduce-motion').onchange=()=>{try{localStorage.setItem('gp-reduce-motion',String($('reduce-motion').checked));}catch{}applyMotionPreference();};
 const mobileSettings=button('',()=>setPage('settings'));mobileSettings.dataset.page='settings';mobileSettings.className='mobile-settings';mobileSettings.append(icon('settings'),document.createTextNode('Settings'));document.querySelector('.main-nav').append(mobileSettings);
 hydrateIcons();
 document.addEventListener('click',event=>{document.querySelectorAll('.action-menu[open]').forEach(menu=>{if(!menu.contains(event.target))menu.open=false;});});

@@ -9,7 +9,7 @@
   <meta name="theme-color" content="#111216" />
 </head>
 <body>
-  <main class="auth-screen">
+  <main class="auth-screen"><div class="ambient-surface ambient-login" aria-hidden="true"><canvas data-ambient="login"></canvas></div><button type="button" class="ambient-toggle" data-ambient-toggle aria-pressed="true">Ambient effects: On</button>
     <div class="auth-card">
       <span class="brand-mark" aria-hidden="true"></span>
       <h1>Welcome back.</h1>
@@ -32,5 +32,6 @@
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
   <script src="config.js"></script>
   <script src="auth.js"></script>
+  <script src="planner-motion.js"></script><script src="ambient.js"></script>
 </body>
 </html>

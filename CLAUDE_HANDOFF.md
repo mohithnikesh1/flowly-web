@@ -86,3 +86,20 @@ Verification:
 - No actual browser layout/motion QA or live Supabase tests were performed in this environment. The updated files have not been pushed to Hugging Face or applied on the user's computer by ChatGPT. Do not claim deployment or installation is finished.
 
 Continue from these complete files. Preserve the UI direction, data model, key privacy rules and free-hosting constraint. The user requested a maintained handoff so Claude can resume later; there is still no automatic sync between assistants.
+
+## Fluid motion update — September 11, 2026
+
+User requested a more fluid visual treatment while retaining nearly all of the approved UI, then authorized implementing both ambient light and smoother interface movement. This is delivered as `Goal_Planner_Fluid_Update.zip`; preserve the earlier `Goal_Planner_UI_Update.zip` as a rollback option.
+
+Changed `app.html`, `index.html`, `app.js`, `style.css`. New `planner-motion.js`, `ambient.js`, `FLUID_UPDATE.md`, `preview.html`, `preview-login.html`, `preview-data.js`, `preview-login.js`, `tests/motion.test.cjs`. Updated `tests/ui.test.cjs` and these notes.
+
+- `ambient.js`: original WebGL domain-warped aurora light, fluid-looking rather than a physics fluid solver. On login and Today header only; gentle desktop pointer interaction. Static CSS fallback for unavailable graphics. Caps rendering resolution and cadence, reduces mobile cost, pauses for hidden/offscreen state, handles context loss/restoration.
+- `planner-motion.js`: sampled spring keyframes via native Web Animations; navigation/date gliders; FLIP movement of keyed visible rows/cards; animated nested sections; goal-completion ripple; animation cancellation on channel replacement and reduced-motion changes.
+- `app.js`: hooks the new motion into existing views, moves saved task rows instead of fading them out first, animates progress back to zero, keeps successful-save-first feedback. Preview-aware login redirect only for explicitly marked preview pages.
+- Local `gp-ambient` switch is independent from `gp-reduce-motion`. OS reduced motion suppresses both interface and ambient animation. Storage failures do not stop the UI or override the live Reduce checkbox.
+- Preview pages use actual UI code plus a disconnected in-memory sample adapter. They omit Supabase SDK/config/data layer; CSP blocks connect/form submission; changes reset on reload. They share local motion preferences with other pages on the same origin. Keep demo files out of the production script chain.
+- No changes to `planner-core.js`, `planner-data.js`, `auth.js`, Supabase schema, recurrence, score rules or keys. No new hosting, dependencies, paid services or Phase 2 work.
+
+Validation: 49 passing automated tests (18 core, 10 data, 13 simulated app/preview, 8 motion/ambient lifecycle), plus syntax and asset references. Motion and WebGL tests use stubs: they do not verify actual rendering or GPU performance. No browser visual QA, live Supabase tests, deployment or user installation performed by ChatGPT. User should first open `preview-login.html` from the separate extracted folder, then apply according to `FLUID_UPDATE.md` if satisfied.
+
+The newest sections supersede previous UI implementation notes where they differ. In particular task rows now use positional transitions rather than the prior exit fade. ChatGPT still owns the temporary implementation until the user hands it back; no automatic sync with Claude.
