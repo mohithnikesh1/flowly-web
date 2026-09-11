@@ -124,3 +124,151 @@ body {
   color: var(--text-muted);
   font-size: 0.9rem;
 }
+
+/* ---- Goals feature ---- */
+
+.status-message {
+  color: var(--text-muted);
+  font-size: 0.9rem;
+  margin: 12px 0;
+}
+
+.status-message.error { color: #d98a8a; }
+.status-message.success { color: #9ad9a8; }
+
+.goal-form-section,
+.goals-list-section {
+  margin-top: 32px;
+  padding-top: 24px;
+  border-top: 1px solid var(--border);
+}
+
+.goal-form-section h2,
+.goals-list-section h2 {
+  font-size: 1.05rem;
+  margin: 0 0 16px;
+}
+
+#goal-form label,
+.goal-edit-form label {
+  display: block;
+  font-size: 0.85rem;
+  margin-bottom: 6px;
+  color: var(--text-muted);
+}
+
+#goal-form input,
+#goal-form select,
+#goal-form textarea,
+.goal-edit-form input,
+.goal-edit-form textarea {
+  width: 100%;
+  padding: 10px 12px;
+  margin-bottom: 16px;
+  background: var(--bg);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  color: var(--text);
+  font-size: 0.95rem;
+  font-family: inherit;
+}
+
+#goal-form input:focus,
+#goal-form select:focus,
+#goal-form textarea:focus,
+.goal-edit-form input:focus,
+.goal-edit-form textarea:focus {
+  outline: none;
+  border-color: var(--focus);
+}
+
+#goal-form-submit,
+.save-button {
+  padding: 10px 20px;
+  background: var(--text);
+  color: var(--bg);
+  border: none;
+  border-radius: 8px;
+  font-size: 0.9rem;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+#goal-form-submit:hover,
+.save-button:hover { opacity: 0.9; }
+
+#goal-form-submit:disabled,
+.save-button:disabled {
+  opacity: 0.6;
+  cursor: default;
+}
+
+.form-message {
+  margin: 12px 0 0;
+  font-size: 0.85rem;
+  min-height: 1.2em;
+}
+
+.form-message.error { color: #d98a8a; }
+.form-message.success { color: #9ad9a8; }
+
+.goal-card {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  padding: 20px;
+  margin-bottom: 16px;
+}
+
+.goal-card-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+
+.goal-card-header h3 { margin: 0; font-size: 1.05rem; }
+
+.badges { display: flex; gap: 8px; }
+
+.badge {
+  font-size: 0.75rem;
+  padding: 3px 10px;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  color: var(--text-muted);
+}
+
+.goal-card-description {
+  margin: 12px 0 0;
+  font-size: 0.9rem;
+  color: var(--text-muted);
+}
+
+.goal-card-meta {
+  margin: 8px 0 0;
+  font-size: 0.8rem;
+  color: var(--text-muted);
+}
+
+.goal-card-actions {
+  display: flex;
+  gap: 8px;
+  margin-top: 16px;
+}
+
+.goal-card-actions button {
+  padding: 7px 14px;
+  background: transparent;
+  color: var(--text-muted);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  cursor: pointer;
+  font-size: 0.82rem;
+}
+
+.goal-card-actions button:hover {
+  color: var(--text);
+  border-color: var(--focus);
+}

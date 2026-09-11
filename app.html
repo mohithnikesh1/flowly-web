@@ -13,7 +13,41 @@
       <button id="logout-button">Log out</button>
     </header>
     <p id="welcome-message"></p>
-    <p class="app-placeholder">This is a placeholder — goals, milestones, and the calendar come next.</p>
+    <p id="page-status" class="status-message" role="status"></p>
+
+    <section class="goal-form-section">
+      <h2>New goal</h2>
+      <form id="goal-form">
+        <label for="goal-title">Title</label>
+        <input type="text" id="goal-title" required />
+
+        <label for="goal-type">Type</label>
+        <select id="goal-type" required>
+          <option value="" disabled selected>Choose a type</option>
+          <option value="pursuit">Pursuit</option>
+          <option value="avoidance">Avoidance</option>
+        </select>
+
+        <div id="start-date-group" style="display: none;">
+          <label for="start-date">Tracking start date</label>
+          <input type="date" id="start-date" />
+        </div>
+
+        <label for="goal-description">Description (optional)</label>
+        <textarea id="goal-description" rows="2"></textarea>
+
+        <label for="goal-target-date">Target date (optional)</label>
+        <input type="date" id="goal-target-date" />
+
+        <button type="submit" id="goal-form-submit">Create goal</button>
+        <p id="goal-form-message" class="form-message" role="status"></p>
+      </form>
+    </section>
+
+    <section class="goals-list-section">
+      <h2>Your goals</h2>
+      <div id="goals-list"></div>
+    </section>
   </main>
 
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
