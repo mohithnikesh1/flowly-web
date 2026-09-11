@@ -1,57 +1,38 @@
 <!DOCTYPE html>
 <html lang="en">
 <head>
-  <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Goal Planner</title>
-  <link rel="stylesheet" href="style.css" />
+  <meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Goal Planner</title><link rel="stylesheet" href="style.css">
 </head>
 <body>
-  <main class="app-screen">
+  <main class="workspace">
     <header class="app-header">
-      <h1>Goal Planner</h1>
-      <button id="logout-button">Log out</button>
+      <div><p class="eyebrow">YOUR PERSONAL PLANNER</p><h1>Goal Planner</h1><p id="welcome-message" class="muted"></p></div>
+      <div class="actions"><button id="refresh-button" type="button">Refresh</button><button id="logout-button" type="button">Log out</button></div>
     </header>
-    <p id="welcome-message"></p>
-    <p id="page-status" class="status-message" role="status"></p>
-
-    <section class="goal-form-section">
-      <h2>New goal</h2>
-      <form id="goal-form">
-        <label for="goal-title">Title</label>
-        <input type="text" id="goal-title" required />
-
-        <label for="goal-type">Type</label>
-        <select id="goal-type" required>
-          <option value="" disabled selected>Choose a type</option>
-          <option value="pursuit">Pursuit</option>
-          <option value="avoidance">Avoidance</option>
-        </select>
-
-        <div id="start-date-group" style="display: none;">
-          <label for="start-date">Tracking start date</label>
-          <input type="date" id="start-date" />
+    <p id="page-status" role="status" aria-live="polite">Opening your planner…</p>
+    <div id="startup-error" hidden><p id="startup-message"></p><button id="retry-button" type="button">Retry</button></div>
+    <div id="planner" hidden>
+      <nav class="view-tabs" aria-label="Planner view">
+        <button data-view="today" aria-pressed="true">Today</button><button data-view="week" aria-pressed="false">Week</button><button data-view="month" aria-pressed="false">Month</button>
+      </nav>
+      <section class="schedule-panel" aria-labelledby="schedule-heading">
+        <div class="section-header"><div><h2 id="schedule-heading">Today</h2><p id="schedule-subtitle" class="muted"></p></div>
+          <div class="actions"><button id="previous-date" aria-label="Previous period">←</button><button id="jump-today">Today</button><button id="next-date" aria-label="Next period">→</button></div>
         </div>
-
-        <label for="goal-description">Description (optional)</label>
-        <textarea id="goal-description" rows="2"></textarea>
-
-        <label for="goal-target-date">Target date (optional)</label>
-        <input type="date" id="goal-target-date" />
-
-        <button type="submit" id="goal-form-submit">Create goal</button>
-        <p id="goal-form-message" class="form-message" role="status"></p>
-      </form>
-    </section>
-
-    <section class="goals-list-section">
-      <h2>Your goals</h2>
-      <div id="goals-list"></div>
-    </section>
+        <div id="calendar-grid"></div>
+        <div id="day-agenda"></div>
+      </section>
+      <section id="overdue-panel" class="panel" hidden><h2>Needs attention</h2><p class="muted">Earlier tasks you can complete, skip or reschedule.</p><div id="overdue-list"></div><button id="more-overdue" hidden>Show more</button></section>
+      <section class="goals-section" aria-labelledby="goals-heading">
+        <div class="section-header"><div><p class="eyebrow">MAKE ROOM FOR WHAT MATTERS</p><h2 id="goals-heading">Your goals</h2></div><div class="actions"><label class="sr-only" for="goal-filter">Filter goals</label><select id="goal-filter"><option value="active">Active goals</option><option value="all">All goals</option><option value="paused">Paused goals</option><option value="completed">Completed goals</option></select><button id="new-goal" class="primary">+ New goal</button></div></div>
+        <div id="goals-list"></div>
+      </section>
+      <footer>All dates use <strong id="timezone-label"></strong>. <span>Changes are saved to your account.</span></footer>
+    </div>
   </main>
-
+  <dialog id="editor-dialog" aria-labelledby="editor-title"><form id="editor-form"><header class="section-header"><h2 id="editor-title"></h2><button type="button" id="close-editor" aria-label="Close">×</button></header><div id="editor-fields"></div><p id="editor-error" role="alert"></p><div class="dialog-actions"><button type="button" id="cancel-editor">Cancel</button><button type="submit" class="primary" id="save-editor">Save</button></div></form></dialog>
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
-  <script src="config.js"></script>
-  <script src="app.js"></script>
+  <script src="config.js"></script><script src="planner-core.js"></script><script src="planner-data.js"></script><script src="app.js"></script>
 </body>
 </html>
