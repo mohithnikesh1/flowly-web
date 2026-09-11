@@ -256,6 +256,7 @@ body {
   display: flex;
   gap: 8px;
   margin-top: 16px;
+  flex-wrap: wrap;
 }
 
 .goal-card-actions button {
@@ -272,3 +273,139 @@ body {
   color: var(--text);
   border-color: var(--focus);
 }
+
+/* ---- Milestones ---- */
+
+.milestones-section {
+  margin-top: 20px;
+  padding-top: 16px;
+  border-top: 1px dashed var(--border);
+}
+
+.milestone-progress {
+  font-size: 0.85rem;
+  color: var(--text-muted);
+  margin: 0 0 12px;
+}
+
+.milestone-list {
+  margin-bottom: 16px;
+}
+
+.milestone-row {
+  padding: 12px 0;
+  border-bottom: 1px solid var(--border);
+}
+
+.milestone-row:last-child { border-bottom: none; }
+
+.milestone-row-main {
+  display: flex;
+  gap: 10px;
+  align-items: flex-start;
+}
+
+.milestone-checkbox {
+  margin-top: 4px;
+  width: 16px;
+  height: 16px;
+  accent-color: var(--text);
+  cursor: pointer;
+}
+
+.milestone-row-text { flex: 1; }
+
+.milestone-title {
+  margin: 0;
+  font-size: 0.92rem;
+}
+
+.milestone-title.completed {
+  text-decoration: line-through;
+  color: var(--text-muted);
+}
+
+.milestone-description {
+  margin: 4px 0 0;
+  font-size: 0.82rem;
+  color: var(--text-muted);
+}
+
+.milestone-meta {
+  margin: 4px 0 0;
+  font-size: 0.75rem;
+  color: var(--text-muted);
+}
+
+.milestone-row-actions {
+  display: flex;
+  gap: 8px;
+  margin-top: 10px;
+  margin-left: 26px;
+}
+
+.milestone-row-actions button {
+  padding: 5px 12px;
+  background: transparent;
+  color: var(--text-muted);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  cursor: pointer;
+  font-size: 0.78rem;
+}
+
+.milestone-row-actions button:hover {
+  color: var(--text);
+  border-color: var(--focus);
+}
+
+.milestone-add-form,
+.milestone-edit-form {
+  margin-top: 8px;
+}
+
+.milestone-add-form label,
+.milestone-edit-form label {
+  display: block;
+  font-size: 0.8rem;
+  margin-bottom: 5px;
+  color: var(--text-muted);
+}
+
+.milestone-add-form input,
+.milestone-add-form textarea,
+.milestone-edit-form input,
+.milestone-edit-form textarea {
+  width: 100%;
+  padding: 8px 10px;
+  margin-bottom: 12px;
+  background: var(--bg);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  color: var(--text);
+  font-size: 0.88rem;
+  font-family: inherit;
+}
+
+.milestone-add-form input:focus,
+.milestone-add-form textarea:focus,
+.milestone-edit-form input:focus,
+.milestone-edit-form textarea:focus {
+  outline: none;
+  border-color: var(--focus);
+}
+
+.add-milestone-submit {
+  padding: 8px 16px;
+  background: var(--text);
+  color: var(--bg);
+  border: none;
+  border-radius: 8px;
+  font-size: 0.85rem;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.add-milestone-submit:hover { opacity: 0.9; }
+
+.add-milestone-submit:disabled { opacity: 0.6; cursor: default; }

@@ -142,7 +142,9 @@ function renderGoalDisplay(card, goal) {
     <div class="goal-card-actions">
       <button type="button" class="edit-button">Edit</button>
       <button type="button" class="delete-button">Delete</button>
+      <button type="button" class="milestones-toggle">Milestones ▾</button>
     </div>
+    <div class="milestones-section" style="display: none;"></div>
   `;
 
   card.querySelector(".edit-button").addEventListener("click", () => {
@@ -171,6 +173,25 @@ function renderGoalDisplay(card, goal) {
     showPageStatus(`"${goal.title}" was deleted.`, false);
     card.remove();
     checkIfListEmpty();
+  });
+
+  const milestonesToggle = card.querySelector(".milestones-toggle");
+  const milestonesSection = card.querySelector(".milestones-section");
+  let milestonesLoaded = false;
+
+  milestonesToggle.addEventListener("click", async () => {
+    const isHidden = milestonesSection.style.display === "none";
+    if (isHidden) {
+      milestonesSection.style.display = "block";
+      milestonesToggle.textContent = "Milestones ▴";
+      if (!milestonesLoaded) {
+        await loadMilestones(milestonesSection, goal);
+        milestonesLoaded = true;
+      }
+    } else {
+      milestonesSection.style.display = "none";
+      milestonesToggle.textContent = "Milestones ▾";
+    }
   });
 }
 
@@ -240,6 +261,249 @@ function renderGoalEdit(card, goal) {
 
     showPageStatus("Goal updated.", false);
     renderGoalDisplay(card, data);
+  });
+}
+
+// ---- Milestones ----
+
+async function loadMilestones(milestonesContainer, goal) {
+  milestonesContainer.innerHTML = `<p class="status-message">Loading milestones…</p>`;
+
+  const { data, error } = await supabaseClient
+    .from("milestones")
+    .select("id, title, description, order_index, target_date, status, completed_at")
+    .eq("goal_id", goal.id)
+    .order("order_index", { ascending: true });
+
+  if (error) {
+    milestonesContainer.innerHTML = `<p class="status-message error">Could not load milestones: ${error.message}</p>`;
+    return;
+  }
+
+  renderMilestonesSection(milestonesContainer, goal, data || []);
+}
+
+function renderMilestonesSection(milestonesContainer, goal, milestones) {
+  milestonesContainer.innerHTML = "";
+
+  if (goal.goal_type === "pursuit") {
+    const progressEl = document.createElement("p");
+    progressEl.className = "milestone-progress";
+    if (milestones.length === 0) {
+      progressEl.textContent = "No milestones yet.";
+    } else {
+      const completed = milestones.filter((m) => m.status === "completed").length;
+      const pct = Math.round((completed / milestones.length) * 100);
+      progressEl.textContent = `${completed} of ${milestones.length} milestones completed (${pct}%)`;
+    }
+    milestonesContainer.appendChild(progressEl);
+  }
+
+  const listEl = document.createElement("div");
+  listEl.className = "milestone-list";
+  milestonesContainer.appendChild(listEl);
+
+  if (milestones.length === 0 && goal.goal_type !== "pursuit") {
+    listEl.innerHTML = `<p class="status-message">No milestones yet.</p>`;
+  }
+
+  milestones.forEach((milestone) => {
+    const row = document.createElement("div");
+    row.className = "milestone-row";
+    renderMilestoneRow(row, milestone, goal, milestonesContainer);
+    listEl.appendChild(row);
+  });
+
+  const addForm = document.createElement("form");
+  addForm.className = "milestone-add-form";
+  addForm.innerHTML = `
+    <label>New milestone title</label>
+    <input type="text" class="new-milestone-title" required />
+    <label>Description (optional)</label>
+    <textarea class="new-milestone-description" rows="2"></textarea>
+    <label>Target date (optional)</label>
+    <input type="date" class="new-milestone-target-date" />
+    <button type="submit" class="add-milestone-submit">Add milestone</button>
+    <p class="form-message"></p>
+  `;
+  milestonesContainer.appendChild(addForm);
+
+  const addSubmit = addForm.querySelector(".add-milestone-submit");
+  const addMessage = addForm.querySelector(".form-message");
+
+  addForm.addEventListener("submit", async (event) => {
+    event.preventDefault();
+    if (addSubmit.disabled) return;
+
+    const title = addForm.querySelector(".new-milestone-title").value.trim();
+    if (!title) {
+      addMessage.textContent = "Title can't be empty.";
+      addMessage.className = "form-message error";
+      return;
+    }
+
+    const description = addForm.querySelector(".new-milestone-description").value.trim();
+    const targetDate = addForm.querySelector(".new-milestone-target-date").value;
+    const nextOrderIndex = milestones.length > 0 ? Math.max(...milestones.map((m) => m.order_index)) + 1 : 0;
+
+    addSubmit.disabled = true;
+    addSubmit.textContent = "Adding…";
+
+    const { error } = await supabaseClient.from("milestones").insert({
+      goal_id: goal.id,
+      user_id: currentUser.id,
+      title,
+      description: description || null,
+      target_date: targetDate || null,
+      order_index: nextOrderIndex,
+    });
+
+    if (error) {
+      addMessage.textContent = error.message;
+      addMessage.className = "form-message error";
+      addSubmit.disabled = false;
+      addSubmit.textContent = "Add milestone";
+      return;
+    }
+
+    showPageStatus("Milestone added.", false);
+    await loadMilestones(milestonesContainer, goal);
+  });
+}
+
+function renderMilestoneRow(row, milestone, goal, milestonesContainer) {
+  row.innerHTML = `
+    <div class="milestone-row-main">
+      <input type="checkbox" class="milestone-checkbox" ${milestone.status === "completed" ? "checked" : ""} />
+      <div class="milestone-row-text">
+        <p class="milestone-title ${milestone.status === "completed" ? "completed" : ""}">${escapeHtml(milestone.title)}</p>
+        ${milestone.description ? `<p class="milestone-description">${escapeHtml(milestone.description)}</p>` : ""}
+        <p class="milestone-meta">Target date: ${formatDate(milestone.target_date)}${
+          milestone.status === "completed" && milestone.completed_at
+            ? ` · Completed ${formatDate(milestone.completed_at.slice(0, 10))}`
+            : ""
+        }</p>
+      </div>
+    </div>
+    <div class="milestone-row-actions">
+      <button type="button" class="milestone-edit-button">Edit</button>
+      <button type="button" class="milestone-delete-button">Delete</button>
+    </div>
+  `;
+
+  const checkbox = row.querySelector(".milestone-checkbox");
+  checkbox.addEventListener("change", async () => {
+    checkbox.disabled = true;
+    const wantsComplete = checkbox.checked;
+
+    const updates = wantsComplete
+      ? { status: "completed", completed_at: new Date().toISOString() }
+      : { status: "pending", completed_at: null };
+
+    const { error } = await supabaseClient
+      .from("milestones")
+      .update(updates)
+      .eq("id", milestone.id);
+
+    if (error) {
+      showPageStatus(`Could not update milestone: ${error.message}`, true);
+      checkbox.checked = !wantsComplete;
+      checkbox.disabled = false;
+      return;
+    }
+
+    await loadMilestones(milestonesContainer, goal);
+  });
+
+  row.querySelector(".milestone-edit-button").addEventListener("click", () => {
+    renderMilestoneEditRow(row, milestone, goal, milestonesContainer);
+  });
+
+  row.querySelector(".milestone-delete-button").addEventListener("click", async (event) => {
+    const confirmed = confirm(
+      `Delete "${milestone.title}"? Any tasks attached to it will remain under this goal, just no longer linked to this milestone. This cannot be undone.`
+    );
+    if (!confirmed) return;
+
+    const button = event.currentTarget;
+    button.disabled = true;
+    row.querySelector(".milestone-edit-button").disabled = true;
+
+    const { error } = await supabaseClient.from("milestones").delete().eq("id", milestone.id);
+
+    if (error) {
+      showPageStatus(`Could not delete milestone: ${error.message}`, true);
+      button.disabled = false;
+      row.querySelector(".milestone-edit-button").disabled = false;
+      return;
+    }
+
+    showPageStatus(`"${milestone.title}" was deleted.`, false);
+    await loadMilestones(milestonesContainer, goal);
+  });
+}
+
+function renderMilestoneEditRow(row, milestone, goal, milestonesContainer) {
+  row.innerHTML = `
+    <form class="milestone-edit-form">
+      <label>Title</label>
+      <input type="text" class="edit-milestone-title" value="${escapeHtml(milestone.title)}" required />
+      <label>Description (optional)</label>
+      <textarea class="edit-milestone-description" rows="2">${escapeHtml(milestone.description || "")}</textarea>
+      <label>Target date (optional)</label>
+      <input type="date" class="edit-milestone-target-date" value="${milestone.target_date || ""}" />
+      <div class="milestone-row-actions">
+        <button type="submit" class="save-button">Save</button>
+        <button type="button" class="cancel-button">Cancel</button>
+      </div>
+      <p class="form-message"></p>
+    </form>
+  `;
+
+  const form = row.querySelector(".milestone-edit-form");
+  const messageEl = row.querySelector(".form-message");
+  const saveButton = row.querySelector(".save-button");
+
+  row.querySelector(".cancel-button").addEventListener("click", () => {
+    renderMilestoneRow(row, milestone, goal, milestonesContainer);
+  });
+
+  form.addEventListener("submit", async (event) => {
+    event.preventDefault();
+    if (saveButton.disabled) return;
+
+    const title = row.querySelector(".edit-milestone-title").value.trim();
+    if (!title) {
+      messageEl.textContent = "Title can't be empty.";
+      messageEl.className = "form-message error";
+      return;
+    }
+
+    const description = row.querySelector(".edit-milestone-description").value.trim();
+    const targetDate = row.querySelector(".edit-milestone-target-date").value;
+
+    saveButton.disabled = true;
+    saveButton.textContent = "Saving…";
+
+    const { error } = await supabaseClient
+      .from("milestones")
+      .update({
+        title,
+        description: description || null,
+        target_date: targetDate || null,
+      })
+      .eq("id", milestone.id);
+
+    if (error) {
+      messageEl.textContent = error.message;
+      messageEl.className = "form-message error";
+      saveButton.disabled = false;
+      saveButton.textContent = "Save";
+      return;
+    }
+
+    showPageStatus("Milestone updated.", false);
+    await loadMilestones(milestonesContainer, goal);
   });
 }
 
