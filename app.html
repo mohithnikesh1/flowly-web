@@ -2,36 +2,51 @@
 <html lang="en">
 <head>
   <meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Goal Planner</title><link rel="stylesheet" href="style.css">
+  <meta name="theme-color" content="#111216">
+  <title>Today · Goal Planner</title><link rel="stylesheet" href="style.css"><link rel="icon" type="image/svg+xml" href="favicon.svg">
 </head>
-<body>
-  <main class="workspace">
-    <header class="app-header">
-      <div><p class="eyebrow">YOUR PERSONAL PLANNER</p><h1>Goal Planner</h1><p id="welcome-message" class="muted"></p></div>
-      <div class="actions"><button id="refresh-button" type="button">Refresh</button><button id="logout-button" type="button">Log out</button></div>
-    </header>
+<body class="planner-body">
+  <a class="skip-link" href="#main-content">Skip to planner</a>
+  <aside class="sidebar" aria-label="Main navigation">
+    <a class="brand" href="app.html"><span class="brand-mark" aria-hidden="true"></span><span>Goal Planner</span></a>
+    <p class="nav-label">WORKSPACE</p>
+    <nav class="main-nav">
+      <button data-page="today" aria-current="page"><span data-icon="sun"></span>Today<span id="today-count" class="nav-count"></span></button>
+      <button data-page="calendar"><span data-icon="calendar"></span>Calendar</button>
+      <button data-page="goals"><span data-icon="target"></span>Goals</button>
+      <button data-page="progress"><span data-icon="chart"></span>Progress</button>
+    </nav>
+    <div class="sidebar-bottom">
+      <button class="settings-nav" data-page="settings"><span data-icon="settings"></span>Settings</button>
+      <div class="account"><span class="avatar" id="user-initial" aria-hidden="true">G</span><div><strong id="account-name">Your workspace</strong><span id="welcome-message"></span></div></div>
+    </div>
+  </aside>
+  <main class="workspace" id="main-content" tabindex="-1">
+    <header class="topbar"><div class="breadcrumb">My workspace <span>/</span> <strong id="page-name">Today</strong></div><div class="actions"><span id="saving-indicator" class="sync-label" hidden>Saving…</span><button id="refresh-button" class="icon-button" type="button" aria-label="Refresh planner" title="Refresh planner"><span data-icon="refresh"></span></button><button id="quick-task" type="button" class="primary"><span data-icon="plus"></span>Add task</button></div></header>
     <p id="page-status" role="status" aria-live="polite">Opening your planner…</p>
-    <div id="startup-error" hidden><p id="startup-message"></p><button id="retry-button" type="button">Retry</button></div>
+    <div id="startup-error" hidden><h1>Let’s get you back in.</h1><p id="startup-message"></p><button id="retry-button" type="button">Retry</button></div>
     <div id="planner" hidden>
-      <nav class="view-tabs" aria-label="Planner view">
-        <button data-view="today" aria-pressed="true">Today</button><button data-view="week" aria-pressed="false">Week</button><button data-view="month" aria-pressed="false">Month</button>
-      </nav>
-      <section class="schedule-panel" aria-labelledby="schedule-heading">
-        <div class="section-header"><div><h2 id="schedule-heading">Today</h2><p id="schedule-subtitle" class="muted"></p></div>
-          <div class="actions"><button id="previous-date" aria-label="Previous period">←</button><button id="jump-today">Today</button><button id="next-date" aria-label="Next period">→</button></div>
+      <div id="planning-view" class="planning-layout">
+        <div class="planning-main">
+          <section class="schedule-panel" aria-labelledby="schedule-heading">
+            <div class="section-header schedule-header"><div><p id="schedule-eyebrow" class="eyebrow">YOUR DAY, AT A GLANCE</p><h1 id="schedule-heading">Today</h1><p id="schedule-subtitle" class="muted"></p></div><div class="actions date-controls"><button id="previous-date" class="icon-button" aria-label="Previous period"><span data-icon="chevron-left"></span></button><button id="jump-today">Today</button><button id="next-date" class="icon-button" aria-label="Next period"><span data-icon="chevron-right"></span></button></div></div>
+            <div class="schedule-toolbar"><div class="view-tabs" aria-label="Calendar view"><button data-view="today" aria-pressed="true">Day</button><button data-view="week" aria-pressed="false">Week</button><button data-view="month" aria-pressed="false">Month</button></div><span id="day-summary" class="muted"></span></div>
+            <div id="calendar-grid"></div><div id="day-agenda"></div>
+          </section>
+          <section id="overdue-panel" class="panel overdue-panel" hidden><div class="section-header"><h2>Needs attention</h2><span class="badge amber">Earlier tasks</span></div><p class="muted">Pick up where you left off.</p><div id="overdue-list"></div><button id="more-overdue" hidden>Show more</button></section>
         </div>
-        <div id="calendar-grid"></div>
-        <div id="day-agenda"></div>
-      </section>
-      <section id="overdue-panel" class="panel" hidden><h2>Needs attention</h2><p class="muted">Earlier tasks you can complete, skip or reschedule.</p><div id="overdue-list"></div><button id="more-overdue" hidden>Show more</button></section>
-      <section class="goals-section" aria-labelledby="goals-heading">
-        <div class="section-header"><div><p class="eyebrow">MAKE ROOM FOR WHAT MATTERS</p><h2 id="goals-heading">Your goals</h2></div><div class="actions"><label class="sr-only" for="goal-filter">Filter goals</label><select id="goal-filter"><option value="active">Active goals</option><option value="all">All goals</option><option value="paused">Paused goals</option><option value="completed">Completed goals</option></select><button id="new-goal" class="primary">+ New goal</button></div></div>
-        <div id="goals-list"></div>
-      </section>
-      <footer>All dates use <strong id="timezone-label"></strong>. <span>Changes are saved to your account.</span></footer>
+        <aside class="focus-panel" aria-label="Goals and daily check-ins"><div class="section-header"><h2>Your goals</h2><button id="view-all-goals" class="text-button">View all <span aria-hidden="true">↗</span></button></div><div id="focus-goals"></div><div class="section-header checkin-header"><h2>Daily check-ins</h2></div><div id="focus-checkins"></div><div class="focus-note"><span data-icon="leaf"></span><p>One step at a time.</p></div></aside>
+      </div>
+      <section id="goals-view" class="goals-section" aria-labelledby="goals-heading" hidden><div class="section-header page-heading"><div><p class="eyebrow">THE BIGGER PICTURE</p><h1 id="goals-heading">Your goals</h1><p class="muted">Make progress on what matters to you.</p></div><button id="new-goal" class="primary"><span data-icon="plus"></span>New goal</button></div><div class="filter-bar"><label for="goal-filter">Show</label><select id="goal-filter"><option value="active">Active goals</option><option value="all">All goals</option><option value="paused">Paused goals</option><option value="completed">Completed goals</option></select><span id="goal-count" class="muted"></span></div><div id="goals-list"></div></section>
+      <section id="progress-view" hidden><div class="page-heading"><p class="eyebrow">EVERY STEP COUNTS</p><h1>Your progress</h1><p class="muted">Milestones reached. Habits strengthened.</p></div><div id="progress-list"></div></section>
+      <section id="settings-view" hidden><div class="page-heading"><p class="eyebrow">YOUR WORKSPACE</p><h1>Settings</h1></div><div class="settings-card"><h2>Account</h2><p id="settings-email"></p><button id="logout-button" type="button">Log out</button><hr><h2>Calendar timezone</h2><p id="settings-timezone"></p><p class="muted">Your saved timezone keeps task dates and check-ins consistent across devices.</p><hr><h2>Motion</h2><label class="motion-option"><input id="reduce-motion" type="checkbox">Reduce interface animations</label><p class="muted">Your device’s reduced-motion preference is also respected.</p></div></section>
+      <footer>Timezone: <strong id="timezone-label"></strong><span>Changes save to your account.</span></footer>
     </div>
   </main>
-  <dialog id="editor-dialog" aria-labelledby="editor-title"><form id="editor-form"><header class="section-header"><h2 id="editor-title"></h2><button type="button" id="close-editor" aria-label="Close">×</button></header><div id="editor-fields"></div><p id="editor-error" role="alert"></p><div class="dialog-actions"><button type="button" id="cancel-editor">Cancel</button><button type="submit" class="primary" id="save-editor">Save</button></div></form></dialog>
+  <dialog id="editor-dialog" aria-labelledby="editor-title"><form id="editor-form"><header class="section-header"><div><p class="eyebrow">GOAL PLANNER</p><h2 id="editor-title"></h2></div><button type="button" id="close-editor" class="icon-button" aria-label="Close"><span data-icon="x"></span></button></header><div id="editor-fields"></div><p id="editor-error" role="alert"></p><div class="dialog-actions"><button type="button" id="cancel-editor">Cancel</button><button type="submit" class="primary" id="save-editor">Save</button></div></form></dialog>
+  <dialog id="detail-dialog" aria-labelledby="detail-title"><header class="section-header"><h2 id="detail-title">Goal details</h2><button id="close-detail" class="icon-button" aria-label="Close goal details"><span data-icon="x"></span></button></header><div id="detail-content"></div></dialog>
+  <dialog id="confirm-dialog" aria-labelledby="confirm-title" aria-describedby="confirm-copy"><div class="confirm-icon" data-icon="target"></div><h2 id="confirm-title">Confirm change</h2><p id="confirm-copy"></p><div class="dialog-actions"><button id="cancel-confirm">Cancel</button><button id="accept-confirm" class="primary">Confirm</button></div></dialog>
+  <div id="celebration" class="celebration" role="status" hidden><span data-icon="check"></span><strong>Goal complete.</strong><span>That’s a step worth celebrating.</span></div>
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
   <script src="config.js"></script><script src="planner-core.js"></script><script src="planner-data.js"></script><script src="app.js"></script>
 </body>

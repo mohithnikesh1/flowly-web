@@ -27,3 +27,7 @@ Implementation rules and limitations: [PHASE1_NOTES.md](PHASE1_NOTES.md).
 Agent handoff: [CLAUDE_HANDOFF.md](CLAUDE_HANDOFF.md).
 
 No AI is included in Phase 1. Keep OpenAI and Supabase privileged keys out of this repository. config.js uses only the Supabase publishable key.
+
+
+## UI redesign
+The Quiet Precision interface combines charcoal/lavender styling, a daily timeline, responsive navigation and reduced-motion-aware animations. See `UI_UPDATE.md` for installation. This UI update needs no additional SQL beyond the existing Phase 1 prerequisite.

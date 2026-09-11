@@ -58,3 +58,31 @@ Previously deferred refinements remain separate from this Phase 1 delivery: edit
 
 ## Next action
 User installs according to START_HERE.md, runs the short real two-user checklist, then commits/pushes to their existing Space. If SQL fails, obtain the exact error and original schema; do not drop/recreate the database. If live verification passes, record the date and commit/deployment state here before moving to Phase 2.
+
+## UI redesign — latest update, September 11, 2026
+
+User approved combining **Concept 01 / Quiet Precision** (charcoal/lavender restrained styling) with **Concept 02 / Daily Focus** (daily schedule layout), including smooth animations. Three image concepts were supplied before authorization to code. Concept 03 was not selected.
+
+Implemented in the complete `Goal_Planner_UI_Update.zip` package:
+- `app.html`: sidebar and mobile bottom navigation, focused Today/Calendar view with a goal/check-in rail, separate Goals/Progress/Settings views, slide-in goal-detail and editor dialogs, styled confirmation dialog, and completion celebration.
+- `app.js`: preserves existing database actions while composing those views; quick task creation first selects an active goal; compact occurrence action menus; goal summaries open full detail drawers containing milestone/task/check-in history controls; daily check-ins stay in the focus rail. Week/Month selection updates both agenda and check-in rail.
+- `style.css`: charcoal surfaces, lavender active controls/progress, restrained green check-in accents, responsive layouts, readable text sizes, keyboard focus, native-dialog backdrops, small contextual menus, mobile safe-area padding, and matching login styling.
+- `index.html`: updated login presentation, same form IDs and authentication logic. `favicon.svg`: original functional brand mark.
+- Motion: page/date transitions; successful task check feedback followed by row exit and regrouping; keyed progress-fill interpolation; dialog open/close; hover/press/menu feedback; one-off goal-completion toast. Most transitions 150–250ms; progress 420ms. Motion occurs only after successful mutations. Both OS reduced motion and a device-local optional setting disable motion. No animation library or paid service is required.
+- All existing recurrence, pause, scoring, ownership-filtering and data-layer logic remains in `planner-core.js` / `planner-data.js`, unchanged by this redesign. No new SQL for the UI. Prior `sql/01-phase1-finish.sql` is still a prerequisite only if the previous Phase 1 package has not been installed.
+
+Implementation choices and boundaries:
+- The mockups were inspiration, not screenshots of the delivered application. Unrequested mockup content such as Notes/Habits tabs, task priorities, decorative quotes and invented durations was not added.
+- Task records do not store durations. The new day timeline groups dated task occurrences by scheduled hour, labels their exact time, and does not invent end times or imply one-hour duration. Dense hours expand to fit their tasks. All-day work stays above the timeline.
+- Retained and restyled the existing Week/Month calendars. FullCalendar/Basecoat/Lucide were researched as options but are not installed in this update; custom HTML/CSS and small fixed SVG UI icons preserve the existing buildless project. No React migration.
+- Settings shows the existing account and saved timezone plus a local motion preference; it does not silently modify timezone or add public registration.
+- Browser-native modal dialogs preserve focus containment. Destructive confirmation focuses Cancel first; completing a task retains keyboard focus when its row is re-rendered.
+- No dragging, duration editing, AI, voice, new backend, or hosting migration was added.
+
+Verification:
+- The existing 28 core/data tests passed; 12 simulated DOM checks passed (40 total).
+- Added checks for navigation and goal drawer, complete/undo, failed-save behavior, midnight/late task grouping, quick-add selection, canceling deletion, and reduced-motion suppression.
+- HTML IDs/asset references and JavaScript syntax checked.
+- No actual browser layout/motion QA or live Supabase tests were performed in this environment. The updated files have not been pushed to Hugging Face or applied on the user's computer by ChatGPT. Do not claim deployment or installation is finished.
+
+Continue from these complete files. Preserve the UI direction, data model, key privacy rules and free-hosting constraint. The user requested a maintained handoff so Claude can resume later; there is still no automatic sync between assistants.

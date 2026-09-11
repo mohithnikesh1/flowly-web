@@ -71,3 +71,7 @@ Run `node --test tests/*.test.cjs` with Node 18+ if desired. Node is used only f
 ## Phase 2 remains separate
 
 Typed AI, secret-backed Edge Functions, preview/confirmation of AI actions, bulk Undo/change history, voice, and public-user AI access controls are not included. The user's existing OpenAI key stays under their control and is not needed for Phase 1.
+
+
+## UI revision
+See `UI_UPDATE.md` and the latest section of `CLAUDE_HANDOFF.md`. The UI now uses separate views, summaries and detail drawers while preserving the data rules described above. Timed tasks are grouped by hour without inventing durations. No additional backend or SQL was introduced by the UI revision.
