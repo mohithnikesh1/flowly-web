@@ -1,5 +1,8 @@
 # Goal Planner — Claude handoff
 
+## Latest status (September 20, 2026): Phase 2 built and locally verified
+Claude (Cowork) led Phase 2. The AI assistant now proposes and applies changes with preview, confirmation and Undo: single edits, goal plans (new goal with milestones and tasks, or additions to a goal), and bulk edits. Phase 1 is complete and live. Phase 2 has been tested by the owner on a local server against the real Supabase project and real OpenAI; it is **not pushed** to the Hugging Face Space and mostly **not committed** (only steps 1-2 were committed, in becea46). Read `PHASE2_NOTES.md` for architecture, limits, SQL order, testing and the live checklist. Older text below is history; where it says Phase 1 SQL is unapplied, it has since been applied.
+
 ## Ownership and latest status
 ChatGPT is temporarily leading until the user explicitly hands back to Claude. Read this log and the complete accompanying source before continuing. There is no automatic conversation synchronization.
 
