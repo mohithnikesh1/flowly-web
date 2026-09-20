@@ -1,0 +1,375 @@
+/* Applies (and undoes) AI-suggested changes. Uses the signed-in user's own session, so the
+   same row-level security as the rest of the app applies. No secrets here. */
+(function (root, factory) {
+  const api = factory();
+  if (typeof module !== 'undefined' && module.exports) module.exports = api;
+  else root.AiApply = api;
+})(typeof globalThis !== 'undefined' ? globalThis : window, function () {
+  'use strict';
+
+  const LOG_TABLE = 'ai_change_log';
+  const UNDO_HOURS = 24;
+  const SETUP_MESSAGE = 'The AI change log is not set up yet. Run sql/03-ai-change-log.sql in the Supabase SQL Editor, then try again. Nothing was changed.';
+  const STALE = 'This item has changed since the suggestion was made, so nothing was applied. Ask the assistant again if you still want the change.';
+  const time5 = (v) => (v ? String(v).slice(0, 5) : null);
+  const sameTime = (a, b) => time5(a) === time5(b);
+
+  function fail(message) { throw new Error(message); }
+
+  // Same rule as AiCore.chosenItems: a task under an unticked new milestone is dropped too.
+  function chosenItems(p, selection) {
+    const ms = p.after.milestones.filter(m => !selection || selection.milestones.has(m.ref));
+    const refs = new Set(ms.map(m => m.ref));
+    const ts = p.after.tasks.filter(t => (!selection || selection.tasks.has(t.ref)) && (!t.milestone_ref || refs.has(t.milestone_ref)));
+    return { milestones: ms, tasks: ts };
+  }
+
+  // Checks the freshly loaded data against what the user was shown. Returns the rows involved.
+  function checkApply(p, data, ctx) {
+    const { core, timezone } = ctx;
+    const today = core.today(timezone);
+    const periodsOf = (goalId) => (data.goal_pause_periods || []).filter(x => x.goal_id === goalId);
+    if (p.action === 'move_occurrence') {
+      const occ = data.task_occurrences.find(o => o.id === p.target.occurrence_id);
+      if (!occ) fail('That task occurrence no longer exists. Nothing was changed.');
+      const task = data.tasks.find(t => t.id === occ.task_id);
+      const goal = task && data.goals.find(g => g.id === task.goal_id);
+      if (!task || !goal || task.status !== 'active' || goal.status !== 'active') fail('That task or its goal is no longer active. Nothing was changed.');
+      if (occ.status !== p.before.status || occ.scheduled_date !== p.before.scheduled_date || !sameTime(occ.scheduled_time, p.before.scheduled_time)) fail(STALE);
+      const date = p.after.scheduled_date;
+      core.parseDate(date);
+      if (date < today) fail('The new date is now in the past. Nothing was changed.');
+      if (core.pausedOn(date, periodsOf(goal.id), timezone)) fail('The new date falls in a paused period. Nothing was changed.');
+      return { occ, task, goal };
+    }
+    const goal = data.goals.find(g => g.id === p.target.goal_id);
+    if (!goal) fail('That goal no longer exists. Nothing was changed.');
+    if (p.action === 'change_goal_target_date') {
+      if (!['active', 'paused'].includes(goal.status)) fail('That goal is no longer active or paused. Nothing was changed.');
+      if ((goal.target_date || null) !== (p.before.target_date || null)) fail(STALE);
+      const date = p.after.target_date;
+      core.parseDate(date);
+      if (date < today || (goal.start_date && date < goal.start_date)) fail('The new target date is no longer valid. Nothing was changed.');
+      return { goal };
+    }
+    if (p.action === 'pause_goal' || p.action === 'resume_goal') {
+      if (goal.status !== p.before.status) fail(STALE);
+      return { goal };
+    }
+    return fail('Unknown change type. Nothing was changed.');
+  }
+
+  // Checks that an item is still exactly as the AI left it, before reverting.
+  function checkUndo(entry, data) {
+    if (entry.undone_at) fail('This change was already undone.');
+    if (entry.undo_expires_at && Date.parse(entry.undo_expires_at) < Date.now()) fail(`The ${UNDO_HOURS}-hour Undo window has passed.`);
+    if (isDraft(entry.action)) return checkUndoDraft(entry, data);
+    if (entry.action === 'bulk_change') return checkUndoBulk(entry, data);
+    const a = entry.after_state;
+    if (entry.action === 'move_occurrence') {
+      const occ = data.task_occurrences.find(o => o.id === entry.target_id);
+      if (!occ) fail('That task occurrence no longer exists. Nothing was changed.');
+      if (occ.scheduled_date !== a.scheduled_date || !sameTime(occ.scheduled_time, a.scheduled_time) || !['pending', 'missed'].includes(occ.status)) fail('This task has changed since the AI moved it, so Undo was not applied.');
+      return { occ };
+    }
+    const goal = data.goals.find(g => g.id === entry.target_id);
+    if (!goal) fail('That goal no longer exists. Nothing was changed.');
+    if (entry.action === 'change_goal_target_date') {
+      if ((goal.target_date || null) !== (a.target_date || null)) fail('This goal has changed since the AI edited it, so Undo was not applied.');
+    } else if (goal.status !== a.status) fail('This goal has changed since the AI edited it, so Undo was not applied.');
+    return { goal };
+  }
+
+
+  // ---------- goal drafts: new goal / additions ----------
+  const DRAFT = ['create_goal_plan', 'add_to_goal'];
+  const isDraft = (action) => DRAFT.includes(action);
+  const plural = (n, word) => `${n} ${word}${n === 1 ? '' : 's'}`;
+  const sameNull = (a, b) => (a ?? null) === (b ?? null);
+  const sameDays = (a, b) => JSON.stringify(a || null) === JSON.stringify(b || null);
+
+  function draftSummary(p, chosen) {
+    const parts = [];
+    if (chosen.milestones.length) parts.push(plural(chosen.milestones.length, 'milestone'));
+    if (chosen.tasks.length) parts.push(plural(chosen.tasks.length, 'task'));
+    return p.action === 'create_goal_plan'
+      ? `Create the goal "${p.after.goal.title}"${parts.length ? ` with ${parts.join(' and ')}` : ''}`
+      : `Add ${parts.join(' and ')} to "${p.target.goal_title}"`;
+  }
+
+  // Re-checks a draft against freshly loaded data. chosen = the items the person left ticked.
+  function checkDraft(p, chosen, data, ctx) {
+    const { core, timezone } = ctx;
+    const today = core.today(timezone);
+    const early = (d) => core.parseDate(d) && d < today;
+    if (p.action === 'create_goal_plan') {
+      const g = p.after.goal;
+      if (g.target_date && early(g.target_date)) fail('The goal’s target date is now in the past. Ask the assistant for a fresh plan. Nothing was created.');
+    } else {
+      const goal = data.goals.find(x => x.id === p.target.goal_id);
+      if (!goal) fail('That goal no longer exists. Nothing was created.');
+      if (goal.status !== 'active') fail('That goal is no longer active. Nothing was created.');
+      if (!chosen.milestones.length && !chosen.tasks.length) fail('Nothing is selected. Nothing was created.');
+      for (const t of chosen.tasks) {
+        if (t.milestone_id && !(data.milestones || []).some(m => m.id === t.milestone_id && m.goal_id === goal.id)) fail(`The milestone for “${t.title}” no longer exists. Nothing was created.`);
+      }
+    }
+    for (const m of chosen.milestones) if (m.target_date && early(m.target_date)) fail(`The date for milestone “${m.title}” is now in the past. Ask the assistant for a fresh plan. Nothing was created.`);
+    for (const t of chosen.tasks) {
+      if (early(t.start_date)) fail(`“${t.title}” would start in the past. Ask the assistant for a fresh plan. Nothing was created.`);
+      core.recurrence({ ...t, id: 'check' }, t.start_date); // throws if the schedule is invalid
+    }
+  }
+
+  // Undo is only allowed while everything the AI created is still exactly as it left it.
+  function checkUndoDraft(entry, data) {
+    const a = entry.after_state, created = a.created_goal;
+    const goalId = entry.target_id;
+    const goal = data.goals.find(g => g.id === goalId);
+    if (!goal) fail('That goal no longer exists, so there is nothing to undo.');
+    const changed = 'This plan has been edited since the AI created it, so Undo was not applied. You can remove items yourself.';
+    const milestones = (data.milestones || []).filter(m => m.goal_id === goalId);
+    const tasks = data.tasks.filter(t => t.goal_id === goalId);
+    if (created) {
+      if (goal.title !== a.goal.title || !sameNull(goal.description, a.goal.description) || !sameNull(goal.target_date, a.goal.target_date) || goal.status !== 'active') fail(changed);
+      if ((data.goal_pause_periods || []).some(x => x.goal_id === goalId)) fail(changed);
+      if ((data.avoidance_checkins || []).some(x => x.goal_id === goalId)) fail(changed);
+      const ids = new Set([...a.milestones.map(m => m.id), ...a.tasks.map(t => t.id)]);
+      if (milestones.some(m => !ids.has(m.id)) || tasks.some(t => !ids.has(t.id))) fail(changed);
+    }
+    const foundM = [], foundT = [];
+    for (const m of a.milestones) {
+      const row = milestones.find(x => x.id === m.id);
+      if (!row) continue;
+      if (row.title !== m.title || !sameNull(row.target_date, m.target_date) || !sameNull(row.description, m.description) || row.status === 'completed') fail(changed);
+      foundM.push(row);
+    }
+    for (const t of a.tasks) {
+      const row = tasks.find(x => x.id === t.id);
+      if (!row) continue;
+      if (row.title !== t.title || row.status !== 'active' || row.recurrence_type !== t.recurrence_type || row.start_date !== t.start_date ||
+          !sameNull(row.end_date, t.end_date) || !sameNull(row.interval_days, t.interval_days) || !sameDays(row.days_of_week, t.days_of_week) ||
+          !sameNull(row.milestone_id, t.milestone_id) || !sameNull(time5(row.scheduled_time), time5(t.scheduled_time))) fail(changed);
+      const used = data.task_occurrences.some(o => o.task_id === row.id && !['pending', 'missed'].includes(o.status));
+      if (used) fail('Some of these tasks already have completed or skipped days, so Undo was not applied. It would erase your history.');
+      foundT.push(row);
+    }
+    return { goal, milestones: foundM, tasks: foundT, created };
+  }
+
+  // ---------- bulk changes to existing tasks ----------
+  const STALE_BULK = 'Some of these tasks have changed since the suggestion was made, so nothing was applied. Ask the assistant again if you still want the change.';
+
+  function checkBulk(items, data, ctx) {
+    const { core, timezone } = ctx;
+    const today = core.today(timezone);
+    if (!items.length) fail('Nothing is selected. Nothing was changed.');
+    const rows = [];
+    for (const i of items) {
+      const occ = data.task_occurrences.find(o => o.id === i.occurrence_id);
+      if (!occ) fail(STALE_BULK);
+      const task = data.tasks.find(t => t.id === occ.task_id);
+      const goal = task && data.goals.find(g => g.id === task.goal_id);
+      if (!task || !goal || task.status !== 'active' || goal.status !== 'active') fail('One of these tasks or its goal is no longer active. Nothing was changed.');
+      if (occ.status !== i.before.status || occ.scheduled_date !== i.before.scheduled_date || !sameTime(occ.scheduled_time, i.before.scheduled_time)) fail(STALE_BULK);
+      if (i.after.status === 'pending') {
+        core.parseDate(i.after.scheduled_date);
+        if (i.after.scheduled_date < today) fail('A new date is now in the past. Nothing was changed.');
+        if (core.pausedOn(i.after.scheduled_date, (data.goal_pause_periods || []).filter(x => x.goal_id === goal.id), timezone)) fail('A new date falls in a paused period. Nothing was changed.');
+      }
+      rows.push(occ);
+    }
+    return rows;
+  }
+
+  // Undo: tasks still where the AI put them are restored; tasks already back at their old spot are fine; anything else was edited.
+  function checkUndoBulk(entry, data) {
+    const list = entry.after_state.items;
+    const before = new Map(entry.before_state.items.map(i => [i.id, i]));
+    const todo = [];
+    for (const a of list) {
+      const occ = data.task_occurrences.find(o => o.id === a.id);
+      if (!occ) continue; // deleted by the user since
+      const b = before.get(a.id);
+      if (occ.scheduled_date === b.scheduled_date && occ.status === b.status) continue; // already restored
+      if (occ.scheduled_date !== a.scheduled_date || occ.status !== a.status || !sameTime(occ.scheduled_time, a.scheduled_time)) fail('Some of these tasks were changed after the AI moved them, so Undo was not applied. Nothing was changed.');
+      todo.push({ occ, a, b });
+    }
+    return { todo };
+  }
+
+  function match(query, column, value) { return value === null || value === undefined ? query.is(column, null) : query.eq(column, value); }
+  function one(rows, message) { if (!rows || rows.length !== 1) fail(message); }
+
+  function create({ db, core }) {
+    const client = db.client;
+    const logRows = () => client.from(LOG_TABLE);
+
+    async function preflight() {
+      const { error } = await logRows().select('id').limit(1);
+      if (error) fail(SETUP_MESSAGE);
+    }
+
+    async function revert(entry, data) {
+      const b = entry.before_state, a = entry.after_state;
+      const uid = db.user.id;
+      if (entry.action === 'move_occurrence') {
+        let q = client.from('task_occurrences').update({ scheduled_date: b.scheduled_date, scheduled_time: b.scheduled_time || null, status: b.status, completed_at: null }).eq('id', entry.target_id).eq('user_id', uid);
+        q = match(q, 'scheduled_date', a.scheduled_date).in('status', ['pending', 'missed']);
+        const { data: rows, error } = await q.select('id');
+        if (error) fail(error.message);
+        one(rows, 'This task changed while undoing, so nothing was reverted.');
+      } else if (entry.action === 'change_goal_target_date') {
+        let q = client.from('goals').update({ target_date: b.target_date || null }).eq('id', entry.target_id).eq('user_id', uid);
+        const { data: rows, error } = await match(q, 'target_date', a.target_date || null).select('id');
+        if (error) fail(error.message);
+        one(rows, 'This goal changed while undoing, so nothing was reverted.');
+      } else {
+        await db.transition(entry.target_id, b.status);
+      }
+    }
+
+    // Creates the ticked items. If anything fails part-way, the items already created are removed again.
+    async function createDraft(p, chosen) {
+      const uid = db.user.id;
+            const made = { goal: null, milestones: [], tasks: [] };
+      try {
+        let goalId = p.target.goal_id;
+        if (p.action === 'create_goal_plan') {
+          const g = p.after.goal;
+          made.goal = await db.insert('goals', { title: g.title, description: g.description || null, target_date: g.target_date || null, goal_type: g.goal_type, start_date: g.goal_type === 'avoidance' ? g.start_date : null });
+          goalId = made.goal.id;
+        }
+        const existing = (await db.read()).milestones.filter(m => m.goal_id === goalId);
+        let order = Math.max(-1, ...existing.map(m => m.order_index ?? 0)) + 1;
+        const idByRef = new Map();
+        for (const m of chosen.milestones) {
+          const row = await db.insert('milestones', { title: m.title, description: m.description || null, target_date: m.target_date || null, goal_id: goalId, order_index: order++ });
+          made.milestones.push(row); idByRef.set(m.ref, row.id);
+        }
+        for (const t of chosen.tasks) {
+          const milestoneId = t.milestone_ref ? idByRef.get(t.milestone_ref) || null : t.milestone_id || null;
+          const row = await db.insert('tasks', {
+            title: t.title, description: t.description || null, milestone_id: milestoneId, goal_id: goalId,
+            recurrence_type: t.recurrence_type, start_date: t.start_date, end_date: t.end_date || null,
+            scheduled_time: t.scheduled_time || null, interval_days: t.interval_days || null, days_of_week: t.days_of_week || null,
+          });
+          made.tasks.push(row);
+        }
+        return { goalId, made };
+      } catch (error) {
+        let leftover = false;
+        for (const [table, rows] of [['tasks', made.tasks], ['milestones', made.milestones], ['goals', made.goal ? [made.goal] : []]]) {
+          for (const row of rows.slice().reverse()) { try { await db.remove(table, row.id); } catch { leftover = true; } }
+        }
+        fail(`${error.message} ${leftover ? 'Some items may have been created before the problem; please check your goals.' : 'Nothing was kept.'}`);
+      }
+    }
+
+    async function applyDraft(p, selection) {
+      const chosen = chosenItems(p, selection);
+      const data = await db.read();
+      checkDraft(p, chosen, data, { core, timezone: db.timezone });
+      const { goalId, made } = await createDraft(p, chosen);
+      const after = {
+        created_goal: p.action === 'create_goal_plan',
+        goal: made.goal ? { title: made.goal.title, description: made.goal.description ?? null, target_date: made.goal.target_date ?? null } : null,
+        milestones: made.milestones.map(m => ({ id: m.id, title: m.title, description: m.description ?? null, target_date: m.target_date ?? null })),
+        tasks: made.tasks.map(t => ({ id: t.id, title: t.title, recurrence_type: t.recurrence_type, start_date: t.start_date, end_date: t.end_date ?? null, interval_days: t.interval_days ?? null, days_of_week: t.days_of_week ?? null, scheduled_time: t.scheduled_time ?? null, milestone_id: t.milestone_id ?? null })),
+      };
+      const summary = draftSummary(p, chosen);
+      const { data: entry, error } = await logRows().insert({ user_id: db.user.id, action: p.action, target_id: goalId, summary: summary.slice(0, 300), before_state: {}, after_state: after }).select().single();
+      const result = { chosen, summary, goalId, firstDate: chosen.tasks.map(t => t.start_date).sort()[0] || null };
+      return error ? { ...result, entry: null, warning: 'The items were created, but it could not be logged, so Undo is not available.' } : { ...result, entry };
+    }
+
+    async function undoDraft(entry, data) {
+      const found = checkUndoDraft(entry, data);
+      for (const t of found.tasks) await db.remove('tasks', t.id);
+      for (const m of found.milestones) await db.remove('milestones', m.id);
+      if (found.created) await db.remove('goals', entry.target_id);
+    }
+
+
+    async function setOccurrence(id, from, to) {
+      let q = client.from('task_occurrences').update({ scheduled_date: to.scheduled_date, status: to.status, completed_at: null }).eq('id', id).eq('user_id', db.user.id).eq('status', from.status);
+      q = match(q, 'scheduled_date', from.scheduled_date);
+      const { data: rows, error } = await q.select('id');
+      if (error) fail(error.message);
+      one(rows, STALE_BULK);
+    }
+
+    async function applyBulk(p, selection) {
+      const items = p.after.items.filter(i => !selection || selection.has(i.occurrence_id));
+      const data = await db.read();
+      checkBulk(items, data, { core, timezone: db.timezone });
+      const done = [];
+      try {
+        for (const i of items) { await setOccurrence(i.occurrence_id, i.before, i.after); done.push(i); }
+      } catch (error) {
+        let leftover = false;
+        for (const i of done.reverse()) { try { await setOccurrence(i.occurrence_id, i.after, i.before); } catch { leftover = true; } }
+        fail(`${error.message} ${leftover ? 'Some tasks may have been changed before the problem; please check your calendar.' : 'Nothing was kept.'}`);
+      }
+      const summary = p.summary.replace(/\(\d+ tasks?\)$/, `(${plural(items.length, 'task')})`);
+      const stamp = (i) => ({ id: i.occurrence_id, scheduled_date: i.after.scheduled_date, scheduled_time: i.after.scheduled_time || null, status: i.after.status });
+      const { data: entry, error } = await logRows().insert({
+        user_id: db.user.id, action: 'bulk_change', target_id: items[0].occurrence_id, summary: summary.slice(0, 300),
+        before_state: { items: items.map(i => ({ id: i.occurrence_id, scheduled_date: i.before.scheduled_date, scheduled_time: i.before.scheduled_time || null, status: i.before.status })) },
+        after_state: { items: items.map(stamp) },
+      }).select().single();
+      const firstDate = items.map(i => i.after.scheduled_date).filter(d => d >= core.today(db.timezone)).sort()[0] || null;
+      const result = { summary, firstDate };
+      return error ? { ...result, entry: null, warning: 'The changes were applied, but they could not be logged, so Undo is not available.' } : { ...result, entry };
+    }
+
+    async function undoBulk(entry, data) {
+      const { todo } = checkUndoBulk(entry, data);
+      for (const t of todo) await setOccurrence(t.occ.id, { scheduled_date: t.a.scheduled_date, status: t.a.status }, { scheduled_date: t.b.scheduled_date, status: t.b.status });
+    }
+
+    async function apply(p, selection) {
+      await preflight(); // never change data if the change could not be logged for Undo
+      if (isDraft(p.action)) return applyDraft(p, selection);
+      if (p.action === 'bulk_change') return applyBulk(p, selection);
+      const data = await db.read();
+      const rows = checkApply(p, data, { core, timezone: db.timezone });
+      const uid = db.user.id;
+      if (p.action === 'move_occurrence') {
+        let q = client.from('task_occurrences').update({ scheduled_date: p.after.scheduled_date, scheduled_time: p.after.scheduled_time || null, status: 'pending', completed_at: null }).eq('id', rows.occ.id).eq('user_id', uid).eq('status', p.before.status);
+        q = match(q, 'scheduled_date', p.before.scheduled_date);
+        const { data: updated, error } = await q.select('id');
+        if (error) fail(error.message);
+        one(updated, STALE);
+      } else if (p.action === 'change_goal_target_date') {
+        const q = match(client.from('goals').update({ target_date: p.after.target_date }).eq('id', rows.goal.id).eq('user_id', uid), 'target_date', p.before.target_date || null);
+        const { data: updated, error } = await q.select('id');
+        if (error) fail(error.message);
+        one(updated, STALE);
+      } else {
+        await db.transition(rows.goal.id, p.after.status);
+      }
+      const targetId = p.action === 'move_occurrence' ? p.target.occurrence_id : p.target.goal_id;
+      const { data: entry, error } = await logRows().insert({
+        user_id: uid, action: p.action, target_id: targetId, summary: String(p.summary).slice(0, 300),
+        before_state: p.before, after_state: p.after,
+      }).select().single();
+      // The change is already saved; if only the log failed, say so plainly.
+      return error ? { entry: null, warning: 'The change was applied, but it could not be logged, so Undo is not available.' } : { entry };
+    }
+
+    async function undo(entry) {
+      const data = await db.read();
+      checkUndo(entry, data);
+      if (isDraft(entry.action)) await undoDraft(entry, data); else if (entry.action === 'bulk_change') await undoBulk(entry, data); else await revert(entry, data);
+      const undoneAt = new Date().toISOString();
+      const { error } = await logRows().update({ undone_at: undoneAt }).eq('id', entry.id).eq('user_id', db.user.id).is('undone_at', null);
+      entry.undone_at = undoneAt;
+      return error ? { warning: 'The change was undone, but the log could not be updated.' } : {};
+    }
+
+    return { apply, undo };
+  }
+
+  return { create, checkApply, checkUndo, chosenItems, UNDO_HOURS, SETUP_MESSAGE };
+});
