@@ -413,6 +413,7 @@
       return;
     }
     addAppliedMessage(proposal, result.entry, result.warning, result.summary || proposal.summary);
+    window.dispatchEvent(new Event('ai-change-log-updated'));
   }
 
   function addAppliedMessage(proposal, entry, warning, summary) {
@@ -432,7 +433,7 @@
         'Change undone.',
         async () => { if (proposal.action === 'move_occurrence') jumpToDate(proposal.before.scheduled_date); }
       );
-      if (ok) { note.textContent = draft ? 'Undone. The items the AI created have been removed.' : 'Undone. Your calendar is back to how it was.'; undoButton.remove(); }
+      if (ok) { note.textContent = draft ? 'Undone. The items the AI created have been removed.' : 'Undone. Your calendar is back to how it was.'; undoButton.remove(); window.dispatchEvent(new Event('ai-change-log-updated')); }
       else { note.textContent = failure ? failure.message : 'Undo could not run right now. Please try again.'; if (failure) undoButton.remove(); else undoButton.disabled = false; }
     });
     bubble.append(note, undoButton);

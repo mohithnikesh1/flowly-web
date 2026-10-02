@@ -200,9 +200,9 @@
     const C = snap.core, goalId = p.target.goal_id;
     const rows = twoWeeks(C, snap.today), dates = rows.flat();
     const base = visibleOccurrences(snap).filter(e => dates.includes(e.date));
-    const nowIso = snap.nowIso || new Date().toISOString();
-    // After resuming, the open pause period closes, so dates from today on are no longer paused.
-    const periods = snap.periods.map(x => (x.goal_id === goalId && !x.resumed_at ? { ...x, resumed_at: nowIso } : x));
+    // After resuming, the open pause period closes on today's local date, so dates from today on are no longer paused.
+    const resumedAt = snap.nowIso || snap.today;
+    const periods = snap.periods.map(x => (x.goal_id === goalId && !x.resumed_at ? { ...x, resumed_at: resumedAt } : x));
     const goalPeriods = periods.filter(x => x.goal_id === goalId);
     const tasks = snap.tasks.filter(t => t.goal_id === goalId && t.status === 'active');
     const taskById = new Map(tasks.map(t => [t.id, t]));

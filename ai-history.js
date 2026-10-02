@@ -75,6 +75,8 @@
     settings.append(card);
     // Load whenever the Settings page becomes visible.
     new MutationObserver(() => { if (!settings.hidden) load(); }).observe(settings, { attributes: true, attributeFilter: ['hidden'] });
+    // Also reload when the assistant applies or undoes a change while Settings is open.
+    window.addEventListener('ai-change-log-updated', () => { if (!settings.hidden) load(); });
     if (!settings.hidden) load();
   }
 

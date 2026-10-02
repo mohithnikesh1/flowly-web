@@ -226,7 +226,18 @@
         one(rows, 'This goal changed while undoing, so nothing was reverted.');
       } else {
         await db.transition(entry.target_id, b.status);
+        await removeEmptyPauses(entry.target_id, uid);
       }
+    }
+
+    // A pause undone on the same day leaves a period that starts and ends on one date. It excludes no day,
+    // so it is removed to keep the history tidy. Best effort: a failure here never blocks the undo.
+    async function removeEmptyPauses(goalId, uid) {
+      try {
+        const { data: rows } = await client.from('goal_pause_periods').select('id, paused_at, resumed_at').eq('goal_id', goalId).eq('user_id', uid);
+        const ids = (rows || []).filter(r => r.resumed_at && r.paused_at === r.resumed_at).map(r => r.id);
+        if (ids.length) await client.from('goal_pause_periods').delete().in('id', ids).eq('user_id', uid);
+      } catch { /* cosmetic cleanup only */ }
     }
 
     // Creates the ticked items. If anything fails part-way, the items already created are removed again.

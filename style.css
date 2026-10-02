@@ -61,6 +61,7 @@ html.motion-enhanced:not(.reduce-motion) dialog[open],html.motion-enhanced:not(.
 #ai-send-button:disabled{opacity:.5;cursor:wait}
 #ai-status{padding:0 18px 10px;min-height:1em}
 @media (max-width:480px){#ai-panel{right:12px;left:12px;bottom:12px;width:auto}}
+@media(max-width:680px){#ai-toggle-button{right:16px;bottom:calc(88px + env(safe-area-inset-bottom))}#ai-panel{bottom:calc(84px + env(safe-area-inset-bottom));max-height:calc(100dvh - 120px - env(safe-area-inset-bottom))}}
 /* ---- AI change review popup (calendar preview) ---- */
 #ai-review-dialog{height:fit-content;max-height:92dvh;width:min(680px,calc(100% - 32px));border-radius:16px;margin:auto;inset:0;padding:0;overflow:hidden}
 #ai-review-dialog[open]{display:flex;flex-direction:column}

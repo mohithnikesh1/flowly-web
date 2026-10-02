@@ -1,6 +1,6 @@
 # Phase 2 notes: AI assistant that proposes and applies changes
 
-Status: built and tested locally by the owner (September 2026). Not yet pushed to the Hugging Face Space. Supabase SQL and the Edge Function were applied by the owner while testing.
+Status: live. Pushed to the Hugging Face Space on September 20, 2026. The 13-point live checklist below was run on October 1–2, 2026 (locally, against the real Supabase project and OpenAI); all 13 passed after the fixes listed under "Fixes after the live checklist". Edge Function `ai-chat` is at version 18.
 
 ## What it does
 The assistant reads the user's goals, milestones and upcoming tasks and can PROPOSE changes. Nothing changes until the user reviews a popup and presses the Apply button. Every applied change is logged and can be undone for 24 hours.
@@ -23,7 +23,7 @@ The AI cannot delete anything. Up to 3 single proposals per reply; one plan or a
 - `ai-assistant.js`: chat panel, review popup (Before/After calendar, tick boxes), Undo button in chat.
 - `ai-apply.js`: applies and undoes changes with the signed-in user's own session. Re-checks everything at Apply time and refuses if data changed since the suggestion.
 - `ai-history.js`: "Recent AI changes" card on the Settings page.
-- SQL to run once, in order, in the Supabase SQL Editor: `sql/03-ai-change-log.sql`, `sql/04-ai-change-log-drafts.sql`, `sql/05-ai-change-log-bulk.sql`. (`sql/02-ai-usage.sql` is a reference copy of the existing usage-limit function.)
+- SQL to run once, in order, in the Supabase SQL Editor: `sql/03-ai-change-log.sql`, `sql/04-ai-change-log-drafts.sql`, `sql/05-ai-change-log-bulk.sql`, `sql/06-pause-local-date.sql`. (`sql/02-ai-usage.sql` is a reference copy of the existing usage-limit function.)
 
 ## Security and privacy
 - The OpenAI key lives only in Supabase Edge Function secrets. Nothing secret is in the frontend or in Git.
@@ -35,7 +35,7 @@ The AI cannot delete anything. Up to 3 single proposals per reply; one plan or a
 Undo works for 24 hours and only if the item has not been edited since. A plan is removed only if nothing in it was edited, completed or skipped. If any check fails, Undo changes nothing and says why. The 24-hour limit is enforced by the page, not the database.
 
 ## Testing
-Run from the project folder: `node --test tests/*.test.cjs tests/*.test.mjs` (123 tests at the time of writing). Note: pass explicit file patterns, not the folder name.
+Run from the project folder: `node --test tests/*.test.cjs tests/*.test.mjs` (126 tests at the time of writing). Note: pass explicit file patterns, not the folder name.
 
 Live checklist (real site, real assistant). Tick each:
 1. Ask a normal question ("What tasks do I have coming up?"): a reply streams and no popup opens.
@@ -52,8 +52,17 @@ Live checklist (real site, real assistant). Tick each:
 12. Phone-width layout: popup is a bottom sheet with the buttons visible.
 13. Send more than 50 messages in a day (or lower DAILY_MESSAGE_LIMIT temporarily): a clear limit message appears.
 
+## Fixes after the live checklist (October 2026)
+- The AI can move all-day tasks (a blank time now means "keep the current time").
+- Bulk "reschedule missed, N per day" places N missed tasks per day from today; tasks already scheduled are not counted. "Lighten" keeps each day in the range at the limit and moves extras to the days right after it, N per day. (Before, both counted existing tasks and pushed work weeks away on a full calendar.)
+- Pause and resume dates are saved as the user's local date (`sql/06-pause-local-date.sql`) and read as plain dates by the app and the Edge Function. The timezone off-by-one is fixed.
+- The AI's instructions say 00:00 is midnight and 12:00 is noon.
+- On phones, the assistant button and panel sit above the bottom navigation.
+- The Settings "Recent AI changes" list refreshes after Apply or Undo in the chat.
+- Undoing a same-day pause removes the empty pause record it would leave behind.
+
 ## Known problems and limits
-- Pause/resume boundary can be off by one day in timezones behind UTC (kept as delivered).
+- Pause records saved before October 2, 2026 use the old UTC date, so they may start a day off. Only test goals were affected.
 - The assistant sees goals, milestones and tasks from about two weeks ago to 30 days ahead (bulk checks look further).
 - If the assistant replies with only a proposal and no sentence, the chat says "I've suggested a change. Please review it."
 - The Undo button in the chat disappears on reload; use Settings instead.

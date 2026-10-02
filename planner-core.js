@@ -30,10 +30,12 @@
     d.setUTCDate(1); d.setUTCMonth(d.getUTCMonth() + count);
     return dateAt(d.getTime());
   }
+  // Pause columns store plain local dates (YYYY-MM-DD); keep those as they are and only convert full timestamps.
+  function periodDate(value, timezone) { return /^\d{4}-\d{2}-\d{2}$/.test(value) ? value : localDate(value, timezone); }
   // Entire local calendar days are excluded: pause date inclusive, resume date exclusive.
   // A pause and resume on the same local date excludes no whole day.
   function pausedOn(date, periods, timezone) {
-    return periods.some(p => date >= localDate(p.paused_at, timezone) && (!p.resumed_at || date < localDate(p.resumed_at, timezone)));
+    return periods.some(p => date >= periodDate(p.paused_at, timezone) && (!p.resumed_at || date < periodDate(p.resumed_at, timezone)));
   }
   function recurrence(task, through) {
     parseDate(task.start_date); parseDate(through);
