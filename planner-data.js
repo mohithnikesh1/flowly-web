@@ -86,6 +86,31 @@
       const deleted = await this.result(this.client.from(table).delete().eq('id', id).eq('user_id', this.user.id).select('id'));
       if (!deleted?.length) throw new Error('This item no longer exists, or you cannot delete it. Refresh and try again.');
     }
+    // Applies a plan from PlannerCore.scheduleChange. Only untouched pending days are removed or retimed.
+    // If a split fails part-way, the steps already done are reversed; the next refresh regenerates any old-schedule days.
+    async changeSchedule(task, plan) {
+      const uid = this.user.id;
+      const pendingIn = (query, ids) => query.in('id', ids).eq('user_id', uid).eq('status', 'pending');
+      const removeDays = ids => this.chunks(ids, rows => this.result(pendingIn(this.client.from('task_occurrences').delete(), rows)));
+      if (plan.kind === 'replace') { await removeDays(plan.removeIds); await this.update('tasks', task.id, plan.taskUpdate); return null; }
+      if (plan.kind === 'inplace') {
+        await removeDays(plan.removeIds);
+        await this.update('tasks', task.id, plan.taskUpdate);
+        if (plan.retimeIds.length) await this.chunks(plan.retimeIds, rows => this.result(pendingIn(this.client.from('task_occurrences').update({ scheduled_time: plan.taskUpdate.scheduled_time ?? null }), rows)));
+        return null;
+      }
+      if (plan.kind !== 'split') throw new Error('Unknown schedule change.');
+      const created = await this.insert('tasks', plan.newTask);
+      try {
+        await this.update('tasks', task.id, plan.oldUpdate);
+        await removeDays(plan.removeIds);
+      } catch (error) {
+        await this.update('tasks', task.id, { end_date: task.end_date ?? null }).catch(() => {});
+        await this.remove('tasks', created.id).catch(() => {});
+        throw new Error(`${error.message} The schedule was not changed.`);
+      }
+      return created;
+    }
     async transition(goalId, status) { await this.result(this.client.rpc('gp_transition_goal', { p_goal_id: goalId, p_status: status })); }
     async checkin(goal, date, status, note) {
       const today = C.today(this.timezone);

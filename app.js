@@ -238,9 +238,11 @@ function buildGoalCard(g){
     });
     sectionDetails(card,`Tasks (${goalTasks.length})`,g.id+':tasks',container => {
       if (!goalTasks.length) container.append(el('p','empty','No tasks yet.'));
-      goalTasks.forEach(t => {
-        const row=el('div','item-row'), body=el('div','row-copy'), milestone=db.data.milestones.find(m=>m.id===t.milestone_id);
-        body.append(el('h4','',t.title),el('p','muted',`${recurrenceLabel(t)} · ${timeLabel(t.scheduled_time)}${milestone ? ' · '+milestone.title : ''}`),el('p','muted',`Starts ${C.dateLabel(t.start_date,{year:'numeric'})}${t.end_date ? ' · Ends '+C.dateLabel(t.end_date,{year:'numeric'}) : ''}`));
+      // Ended schedules (kept for their history after a schedule change) are listed after current ones.
+      const ended=t=>Boolean(t.end_date&&t.end_date<today());
+      goalTasks.slice().sort((a,b)=>Number(ended(a))-Number(ended(b))).forEach(t => {
+        const row=el('div','item-row'+(ended(t)?' task-ended':'')), body=el('div','row-copy'), milestone=db.data.milestones.find(m=>m.id===t.milestone_id);
+        body.append(el('h4','',t.title),el('p','muted',`${recurrenceLabel(t)} · ${timeLabel(t.scheduled_time)}${milestone ? ' · '+milestone.title : ''}`),el('p','muted',`${ended(t)?'Started':'Starts'} ${C.dateLabel(t.start_date,{year:'numeric'})}${t.end_date ? (ended(t)?' · Ended ':' · Ends ')+C.dateLabel(t.end_date,{year:'numeric'}) : ''}`));
         if (t.description) body.append(el('p','muted',t.description));
         row.append(body,actions(button('Edit',()=>taskDialog(g,t)),button('Delete',()=>deleteTask(t),'danger-text')));container.append(row);
       });
@@ -348,20 +350,51 @@ function taskDialog(g,t=null){
   openEditor(t?'Edit task':'New task',()=>{
     field('title','Title',{value:t?.title,required:true});field('description','Description (optional)',{type:'textarea',value:t?.description});
     field('milestone_id','Milestone',{value:t?.milestone_id,options:[['','No milestone'],...goalMilestones(g.id).map(m=>[m.id,m.title])]});
-    if(t){$('editor-fields').append(el('p','muted','To move one date, use Reschedule in the calendar. The repeating schedule stays unchanged.'));return;}
-    const repeat=field('recurrence_type','Repeats',{value:'once',options:[['once','One time'],['daily','Daily'],['every_n_days','Every N days'],['weekly','Selected weekdays']]});
-    const interval=field('interval_days','Repeat every how many days?',{type:'number',value:2,min:1,max:36600});interval.step='1';
-    const weekdayBox=el('fieldset','weekday-picker');weekdayBox.append(el('legend','','Weekdays'));['Sun','Mon','Tue','Wed','Thu','Fri','Sat'].forEach((n,i)=>{const lab=el('label'),cb=el('input');cb.type='checkbox';cb.name='weekday';cb.value=i;lab.append(cb,document.createTextNode(n));weekdayBox.append(lab);});$('editor-fields').append(weekdayBox);
-    const toggle=()=>{interval.parentElement.hidden=repeat.value!=='every_n_days';weekdayBox.hidden=repeat.value!=='weekly';};repeat.onchange=toggle;toggle();
-    field('start_date','Start date',{type:'date',value:today(),required:true});field('end_date','End date (optional)',{type:'date'});field('scheduled_time','Time (leave empty for all day)',{type:'time'});
+    const hasEnded=Boolean(t?.end_date&&t.end_date<today());
+    if(hasEnded){$('editor-fields').append(el('p','muted','This schedule has ended and is kept for its history. Add a new task to plan more days.'));return;}
+    const repeat=field('recurrence_type','Repeats',{value:t?.recurrence_type||'once',options:[['once','One time'],['daily','Daily'],['every_n_days','Every N days'],['weekly','Selected weekdays']]});
+    const interval=field('interval_days','Repeat every how many days?',{type:'number',value:t?.interval_days||2,min:1,max:36600});interval.step='1';
+    const weekdayBox=el('fieldset','weekday-picker');weekdayBox.append(el('legend','','Weekdays'));['Sun','Mon','Tue','Wed','Thu','Fri','Sat'].forEach((n,i)=>{const lab=el('label'),cb=el('input');cb.type='checkbox';cb.name='weekday';cb.value=i;cb.checked=Boolean(t?.days_of_week?.includes(i));lab.append(cb,document.createTextNode(n));weekdayBox.append(lab);});$('editor-fields').append(weekdayBox);
+    let endField;const toggle=()=>{interval.parentElement.hidden=repeat.value!=='every_n_days';weekdayBox.hidden=repeat.value!=='weekly';if(endField)endField.parentElement.hidden=repeat.value==='once';};repeat.onchange=toggle;
+    if(!t)field('start_date','Start date',{type:'date',value:today(),required:true});
+    endField=field('end_date','End date (optional)',{type:'date',value:t?.end_date});field('scheduled_time','Time (leave empty for all day)',{type:'time',value:t?.scheduled_time?.slice(0,5)});toggle();
+    if(t){field('applies_from','Schedule changes apply from',{type:'date',value:today(),required:true,min:today()});$('editor-fields').append(el('p','muted',`${t.start_date<=today()?'Started':'Starts'} ${C.dateLabel(t.start_date,{year:'numeric'})}. Past days and anything you completed, skipped or moved by hand stay as they are. To move one date only, use Reschedule in the calendar.`));}
   },async v=>{
     const payload={title:validTitle(v.title),description:v.description.trim()||null,milestone_id:v.milestone_id||null};
-    if(t)await db.update('tasks',t.id,payload);else{
+    if(t){
+      let plan={kind:'none'};
+      if(!(t.end_date&&t.end_date<today())){
+        const next={recurrence_type:v.recurrence_type,interval_days:v.recurrence_type==='every_n_days'?Number(v.interval_days):null,days_of_week:v.recurrence_type==='weekly'?new FormData($('editor-form')).getAll('weekday').map(Number):null,end_date:v.end_date||null,scheduled_time:v.scheduled_time||null};
+        plan=C.scheduleChange(t,next,v.applies_from||today(),db.data.task_occurrences,today());
+      }
+      if(plan.kind!=='none'&&!await confirmChoice('Change this schedule?',scheduleChangeText(t,plan,payload.title),'Change schedule'))throw new Error('Schedule change cancelled. Nothing was saved.');
+      if(plan.newTask)Object.assign(plan.newTask,payload);
+      await db.update('tasks',t.id,payload);
+      if(plan.kind!=='none')await db.changeSchedule(t,plan);
+    }else{
       C.parseDate(v.start_date);if(v.end_date&&v.end_date<v.start_date)throw new Error('End date must be on or after the start date.');
       const task={...payload,goal_id:g.id,recurrence_type:v.recurrence_type,start_date:v.start_date,end_date:v.end_date||null,scheduled_time:v.scheduled_time||null,interval_days:v.recurrence_type==='every_n_days'?Number(v.interval_days):null,days_of_week:v.recurrence_type==='weekly'?new FormData($('editor-form')).getAll('weekday').map(Number):null};
       C.recurrence(task,v.start_date);await db.insert('tasks',task);
     }ui.opened.add(g.id+':tasks');
   });
+}
+// Plain-language summary of a schedule change for the confirmation dialog.
+function scheduleChangeText(t,plan,title){
+  const day=d=>C.dateLabel(d,{weekday:'short',year:'numeric'}),n=(count,word)=>`${count} ${word}${count===1?'':'s'}`,parts=[];
+  const repeats=x=>x.recurrence_type==='once'?'once':x.recurrence_type==='daily'?'daily':x.recurrence_type==='every_n_days'?`every ${x.interval_days} days`:'every '+[...(x.days_of_week||[])].sort((a,b)=>a-b).map(d=>['Sun','Mon','Tue','Wed','Thu','Fri','Sat'][d]).join(', ');
+  const pattern=x=>`${repeats(x)}${x.scheduled_time?' at '+timeLabel(x.scheduled_time):', all day'}`;
+  if(plan.kind==='split'){
+    parts.push(`From ${day(plan.from)}, “${title}” will repeat ${pattern(plan.newTask)}${plan.newTask.end_date?' until '+day(plan.newTask.end_date):''}.`);
+    parts.push(`The current schedule ends on ${day(C.addDays(plan.from,-1))} and keeps its history.`);
+    if(plan.removeIds.length)parts.push(`${n(plan.removeIds.length,'upcoming day')} on the old schedule will be removed.`);
+  }else if(plan.kind==='replace'){
+    parts.push(`“${title}” hasn’t started yet, so its schedule is replaced: it will repeat ${pattern({...t,...plan.taskUpdate})}.`);
+  }else{
+    if(plan.timeChanged)parts.push(plan.taskUpdate.scheduled_time?`From ${day(plan.from)}, it moves to ${timeLabel(plan.taskUpdate.scheduled_time)} (${n(plan.retimeIds.length,'upcoming day')} updated).`:`From ${day(plan.from)}, it becomes an all-day task (${n(plan.retimeIds.length,'upcoming day')} updated).`);
+    if(plan.endChanged)parts.push(plan.taskUpdate.end_date?`It will end on ${day(plan.taskUpdate.end_date)}${plan.removeIds.length?`; ${n(plan.removeIds.length,'upcoming day')} after that will be removed`:''}.`:'It will no longer have an end date.');
+  }
+  if(plan.keptMoved)parts.push(`${n(plan.keptMoved,'day')} you moved or added a note to will stay as they are.`);
+  return parts.join(' ');
 }
 function checkinDialog(g,date,initial=null){
   openEditor('Check-in · '+g.title,()=>{

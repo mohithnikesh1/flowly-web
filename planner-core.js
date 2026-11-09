@@ -90,7 +90,62 @@
     const total = milestones.length, completed = milestones.filter(m => m.status === 'completed').length;
     return { total, completed, percent: total ? Math.round(completed / total * 100) : null };
   }
-  const api = { DAY, parseDate, dateAt, addDays, daysBetween, localDate, today, dateLabel, weekStart, monthGrid, shiftMonth, pausedOn, recurrence, avoidanceDays, scoreDays, occurrenceDue, progress };
+  // Works out what changing a task's schedule from a given date means, without writing anything.
+  // Recurrence days are numbered from the start date, so a new pattern cannot be applied in place
+  // without breaking those numbers: a pattern change splits the task (old part ends, new task starts).
+  // Time-only and end-date-only changes are made in place. Days the user moved, noted or finished are never removed.
+  function timeKey(value) { return value ? String(value).slice(0, 5) : null; }
+  function weekdayKey(days) { return JSON.stringify([...new Set(days || [])].sort((a, b) => a - b)); }
+  function scheduleChange(task, next, from, occurrences, todayDate) {
+    parseDate(from);
+    if (from < todayDate) throw new Error('Choose today or a later date for the change.');
+    const type = next.recurrence_type;
+    const interval = type === 'every_n_days' ? next.interval_days : null;
+    const days = type === 'weekly' ? JSON.parse(weekdayKey(next.days_of_week)) : null;
+    const end = type === 'once' ? null : (next.end_date || null);
+    const time = timeKey(next.scheduled_time);
+    recurrence({ recurrence_type: type, interval_days: interval, days_of_week: days, start_date: from, end_date: null }, from); // validates the new pattern
+    if (end) { parseDate(end); if (end < todayDate) throw new Error('The end date can’t be in the past.'); }
+    const patternChanged = type !== task.recurrence_type || (type === 'every_n_days' && interval !== task.interval_days) || (type === 'weekly' && weekdayKey(days) !== weekdayKey(task.days_of_week));
+    const timeChanged = time !== timeKey(task.scheduled_time);
+    const endChanged = end !== (task.end_date || null);
+    if (!patternChanged && !timeChanged && !endChanged) return { kind: 'none' };
+
+    const own = occurrences.filter(o => o.task_id === task.id);
+    const through = own.reduce((max, o) => (o.scheduled_date > max ? o.scheduled_date : max), task.start_date);
+    const expected = new Map(recurrence(task, through).map(x => [x.sequence_number, x.scheduled_date]));
+    // Untouched: still pending, on its original day and time, with no note.
+    const untouched = o => o.status === 'pending' && expected.get(o.sequence_number) === o.scheduled_date && timeKey(o.scheduled_time) === timeKey(task.scheduled_time) && !o.note;
+    const ids = list => list.map(o => o.id);
+    const keptMoved = own.filter(o => o.status === 'pending' && o.scheduled_date >= from && !untouched(o)).length;
+    const fields = { recurrence_type: type, interval_days: interval, days_of_week: days, end_date: end, scheduled_time: time };
+
+    if (patternChanged) {
+      if (end && end < from) throw new Error('The end date must be on or after the date the change starts.');
+      // Not started yet and nothing touched: the schedule can simply be replaced.
+      if (task.start_date >= from && own.every(untouched)) {
+        if (end && end < task.start_date) throw new Error('The end date can’t be before the task starts.');
+        return { kind: 'replace', taskUpdate: fields, removeIds: ids(own), retimeIds: [], keptMoved: 0, from };
+      }
+      // The old part must end on or after its own start date (a database rule), so a split needs a later date.
+      if (from <= task.start_date) throw new Error(`This task starts on ${dateLabel(task.start_date, { year: 'numeric' })} and some of its days were already changed by hand. Choose a date after that for the change.`);
+      return {
+        kind: 'split', from, keptMoved,
+        oldUpdate: { end_date: addDays(from, -1) },
+        newTask: { title: task.title, description: task.description ?? null, milestone_id: task.milestone_id ?? null, goal_id: task.goal_id, status: 'active', start_date: from, ...fields },
+        removeIds: ids(own.filter(o => o.scheduled_date >= from && untouched(o))), retimeIds: [],
+      };
+    }
+    if (end && end < task.start_date) throw new Error('The end date can’t be before the task starts.');
+    const removed = endChanged && end ? own.filter(o => o.scheduled_date > end && untouched(o)) : [];
+    const gone = new Set(ids(removed));
+    const taskUpdate = {};
+    if (timeChanged) taskUpdate.scheduled_time = time;
+    if (endChanged) taskUpdate.end_date = end;
+    const retime = timeChanged ? own.filter(o => o.scheduled_date >= from && untouched(o) && !gone.has(o.id)) : [];
+    return { kind: 'inplace', from, keptMoved, taskUpdate, timeChanged, endChanged, removeIds: ids(removed), retimeIds: ids(retime) };
+  }
+  const api = { DAY, parseDate, dateAt, addDays, daysBetween, localDate, today, dateLabel, weekStart, monthGrid, shiftMonth, pausedOn, recurrence, avoidanceDays, scoreDays, occurrenceDue, progress, scheduleChange };
   root.PlannerCore = api;
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
 })(typeof globalThis !== 'undefined' ? globalThis : window);

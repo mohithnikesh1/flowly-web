@@ -2,7 +2,7 @@ const C = require('../planner-core.js');
 const PlannerData = require('../planner-data.js');
 class Query {
   constructor(client,table){this.c=client;this.table=table;this.filters=[];this.op='read';this.orders=[];}
-  select(){return this;} eq(k,v){this.filters.push(r=>r[k]===v);return this;} order(k){this.orders.push(k);return this;}
+  select(){return this;} eq(k,v){this.filters.push(r=>r[k]===v);return this;} in(k,v){this.filters.push(r=>v.includes(r[k]));return this;} order(k){this.orders.push(k);return this;}
   range(a,b){this.bounds=[a,b];return this;} maybeSingle(){this.one=true;return this;} single(){this.one=true;this.required=true;return this;}
   insert(rows){this.op='insert';this.rows=Array.isArray(rows)?rows:[rows];return this;}
   upsert(rows,options){this.insert(rows);this.op='upsert';this.options=options;return this;}

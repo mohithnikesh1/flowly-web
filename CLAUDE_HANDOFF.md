@@ -1,6 +1,8 @@
 # Goal Planner — Claude handoff
 
-## Latest status (November 9, 2026): maintenance done, recording by chat built
+## Latest status (November 9, 2026): maintenance done, Phase 2 wrap-up in progress
+The owner wants the Phase 2 wrap-up to go live in one rollout at the end, from the local branch `phase-recording`. Scope: recording by chat (done), schedule editing (done), AI-assisted deletion (next). Don't deploy, push or run SQL piecemeal.
+- Schedule editing, built and tested locally: see "Schedule editing" in `PHASE1_NOTES.md`. No SQL needed. The confirmation box also now fits its content (it used to stretch to nearly full height).
 - The Supabase project had been paused for inactivity; it was restored. Public sign-up is now off. Leaked-password protection needs the Pro plan, so it is not on.
 - Live checks passed in Brave: planner flows, AI Apply/Undo (move, plan, bulk), the AI refusing deletion, and two-account isolation (testuser2 cannot read, edit, delete or attach to testuser1's data).
 - Commit 56c2c86: empty or too-long messages no longer use the daily AI limit. Edge Function `ai-chat` version 19 is deployed.
