@@ -1,5 +1,7 @@
 # Install your Phase 1 update
 
+> **This is history.** Phase 1 and Phase 2 are already installed and live, so you don't need these steps. For the current state, read `PHASE2_NOTES.md` and `CLAUDE_HANDOFF.md`.
+
 **For the redesigned interface, start with `UI_UPDATE.md`. If you already installed the Phase 1 SQL, there is no new SQL to run for the UI.**
 
 This package extends your existing Hugging Face / Supabase app. It does not create a new project or require payment, Node.js, an OpenAI key, or a new hosting service.

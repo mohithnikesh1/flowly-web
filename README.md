@@ -11,22 +11,24 @@ license: other
 Check out the configuration reference at https://huggingface.co/docs/hub/spaces-config-reference
 
 
-# Goal Planner — Phase 1
+# Goal Planner
 
-A personal goal, milestone and calendar planner using a Hugging Face Static Space and Supabase.
+A personal goal, milestone and calendar planner using a Hugging Face Static Space and Supabase, with an AI planning assistant.
 
-**Installing this update:** follow [START_HERE.md](START_HERE.md), including the one-time SQL update.
+**Status:** Phase 1 (planner) and Phase 2 (AI assistant) are complete and live. Phase 3 (voice and public sign-up) has not started.
 
 - Today / Week / Month calendar and individual rescheduling
 - Goal and milestone management
 - One-time and repeating tasks with completion history
 - Avoidance check-ins, consistency score and streaks
 - Goal pause/resume and archive with preserved history
+- AI assistant that proposes changes you review and apply, with a 24-hour Undo
 
-Implementation rules and limitations: [PHASE1_NOTES.md](PHASE1_NOTES.md).
+Implementation rules and limitations: [PHASE1_NOTES.md](PHASE1_NOTES.md) and [PHASE2_NOTES.md](PHASE2_NOTES.md).
 Agent handoff: [CLAUDE_HANDOFF.md](CLAUDE_HANDOFF.md).
+Original Phase 1 install steps (history): [START_HERE.md](START_HERE.md).
 
-No AI is included in Phase 1. Keep OpenAI and Supabase privileged keys out of this repository. config.js uses only the Supabase publishable key.
+Keep OpenAI and Supabase privileged keys out of this repository. The OpenAI key lives only in Supabase Edge Function secrets. config.js uses only the Supabase publishable key.
 
 
 ## UI redesign
