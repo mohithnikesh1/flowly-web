@@ -42,6 +42,27 @@
       if (core.pausedOn(date, periodsOf(goal.id), timezone)) fail('The new date falls in a paused period. Nothing was changed.');
       return { occ, task, goal };
     }
+    if (p.action === 'log_checkin') {
+      const goal = data.goals.find(g => g.id === p.target.goal_id);
+      if (!goal || goal.goal_type !== 'avoidance' || goal.status !== 'active') fail('That goal is no longer an active avoidance goal. Nothing was saved.');
+      const date = p.target.checkin_date;
+      core.parseDate(date);
+      if (date > today || (goal.start_date && date < goal.start_date)) fail('That date can no longer be checked in. Nothing was saved.');
+      if (core.pausedOn(date, periodsOf(goal.id), timezone)) fail('That day is now inside a paused period. Nothing was saved.');
+      const record = (data.avoidance_checkins || []).find(c => c.goal_id === goal.id && c.checkin_date === date);
+      if ((record?.status ?? null) !== (p.before.status ?? null) || (record?.note ?? null) !== (p.before.note ?? null)) fail('This check-in has changed since the suggestion was made, so nothing was saved. Ask the assistant again if you still want it.');
+      return { goal, record };
+    }
+    if (p.action === 'set_task_status') {
+      const occ = data.task_occurrences.find(o => o.id === p.target.occurrence_id);
+      if (!occ) fail('That task occurrence no longer exists. Nothing was changed.');
+      const task = data.tasks.find(t => t.id === occ.task_id);
+      const goal = task && data.goals.find(g => g.id === task.goal_id);
+      if (!task || !goal || task.status !== 'active' || goal.status !== 'active') fail('That task or its goal is no longer active. Nothing was changed.');
+      if (occ.status !== p.before.status || occ.scheduled_date !== p.before.scheduled_date) fail(STALE);
+      if (occ.scheduled_date > today) fail('That task is scheduled in the future. Nothing was changed.');
+      return { occ };
+    }
     const goal = data.goals.find(g => g.id === p.target.goal_id);
     if (!goal) fail('That goal no longer exists. Nothing was changed.');
     if (p.action === 'change_goal_target_date') {
@@ -70,6 +91,18 @@
       const occ = data.task_occurrences.find(o => o.id === entry.target_id);
       if (!occ) fail('That task occurrence no longer exists. Nothing was changed.');
       if (occ.scheduled_date !== a.scheduled_date || !sameTime(occ.scheduled_time, a.scheduled_time) || !['pending', 'missed'].includes(occ.status)) fail('This task has changed since the AI moved it, so Undo was not applied.');
+      return { occ };
+    }
+    if (entry.action === 'log_checkin') {
+      const record = (data.avoidance_checkins || []).find(c => c.goal_id === entry.target_id && c.checkin_date === a.checkin_date);
+      if (!record) fail('That check-in no longer exists, so there is nothing to undo.');
+      if (record.status !== a.status || (record.note ?? null) !== (a.note ?? null)) fail('This check-in has been edited since the AI saved it, so Undo was not applied.');
+      return { record };
+    }
+    if (entry.action === 'set_task_status') {
+      const occ = data.task_occurrences.find(o => o.id === entry.target_id);
+      if (!occ) fail('That task occurrence no longer exists. Nothing was changed.');
+      if (occ.status !== a.status || occ.scheduled_date !== a.scheduled_date) fail('This task has changed since the AI updated it, so Undo was not applied.');
       return { occ };
     }
     const goal = data.goals.find(g => g.id === entry.target_id);
@@ -224,6 +257,20 @@
         const { data: rows, error } = await match(q, 'target_date', a.target_date || null).select('id');
         if (error) fail(error.message);
         one(rows, 'This goal changed while undoing, so nothing was reverted.');
+      } else if (entry.action === 'log_checkin') {
+        const scope = q => match(q.eq('goal_id', entry.target_id).eq('checkin_date', a.checkin_date).eq('user_id', uid).eq('status', a.status), 'note', a.note ?? null);
+        // No check-in existed before, so Undo removes the one the AI saved.
+        const request = b.status === null
+          ? scope(client.from('avoidance_checkins').delete())
+          : scope(client.from('avoidance_checkins').update({ status: b.status, note: b.note ?? null }));
+        const { data: rows, error } = await request.select('id');
+        if (error) fail(error.message);
+        one(rows, 'This check-in changed while undoing, so nothing was reverted.');
+      } else if (entry.action === 'set_task_status') {
+        const q = client.from('task_occurrences').update({ status: b.status, completed_at: null }).eq('id', entry.target_id).eq('user_id', uid).eq('status', a.status);
+        const { data: rows, error } = await match(q, 'scheduled_date', a.scheduled_date).select('id');
+        if (error) fail(error.message);
+        one(rows, 'This task changed while undoing, so nothing was reverted.');
       } else {
         await db.transition(entry.target_id, b.status);
         await removeEmptyPauses(entry.target_id, uid);
@@ -339,6 +386,41 @@
       for (const t of todo) await setOccurrence(t.occ.id, { scheduled_date: t.a.scheduled_date, status: t.a.status }, { scheduled_date: t.b.scheduled_date, status: t.b.status });
     }
 
+    async function logChange(action, targetId, summary, before, after) {
+      const { data: entry, error } = await logRows().insert({ user_id: db.user.id, action, target_id: targetId, summary: String(summary).slice(0, 300), before_state: before, after_state: after }).select().single();
+      return error ? { entry: null, warning: 'The change was applied, but it could not be logged, so Undo is not available.' } : { entry };
+    }
+
+    // selection: { includeNote } from the review popup. Without a new note, the existing note is kept.
+    async function applyCheckin(p, selection, { goal, record }) {
+      const uid = db.user.id, date = p.target.checkin_date;
+      const useNote = Boolean(p.after.note) && selection?.includeNote !== false;
+      const note = useNote ? p.after.note : (p.before.note ?? null);
+      if (record) {
+        const q = client.from('avoidance_checkins').update({ status: p.after.status, note }).eq('goal_id', goal.id).eq('checkin_date', date).eq('user_id', uid).eq('status', p.before.status);
+        const { data: rows, error } = await match(q, 'note', p.before.note ?? null).select('id');
+        if (error) fail(error.message);
+        one(rows, 'This check-in changed while saving, so nothing was saved.');
+      } else {
+        const { error } = await client.from('avoidance_checkins').insert({ goal_id: goal.id, user_id: uid, checkin_date: date, status: p.after.status, note }).select('id');
+        if (error) fail(`${error.message} Nothing was saved.`);
+      }
+      const stamp = (status, n) => ({ checkin_date: date, status, note: n });
+      const result = await logChange('log_checkin', goal.id, p.summary, stamp(p.before.status ?? null, p.before.note ?? null), stamp(p.after.status, note));
+      return { ...result, firstDate: date };
+    }
+
+    async function applyTaskStatus(p, { occ }) {
+      const done = p.after.status === 'completed';
+      const q = client.from('task_occurrences').update({ status: p.after.status, completed_at: done ? new Date().toISOString() : null }).eq('id', occ.id).eq('user_id', db.user.id).eq('status', p.before.status);
+      const { data: rows, error } = await match(q, 'scheduled_date', p.before.scheduled_date).select('id');
+      if (error) fail(error.message);
+      one(rows, STALE);
+      const result = await logChange('set_task_status', occ.id, p.summary,
+        { status: p.before.status, scheduled_date: occ.scheduled_date }, { status: p.after.status, scheduled_date: occ.scheduled_date });
+      return { ...result, firstDate: occ.scheduled_date };
+    }
+
     async function apply(p, selection) {
       await preflight(); // never change data if the change could not be logged for Undo
       if (isDraft(p.action)) return applyDraft(p, selection);
@@ -346,6 +428,8 @@
       const data = await db.read();
       const rows = checkApply(p, data, { core, timezone: db.timezone });
       const uid = db.user.id;
+      if (p.action === 'log_checkin') return applyCheckin(p, selection, rows);
+      if (p.action === 'set_task_status') return applyTaskStatus(p, rows);
       if (p.action === 'move_occurrence') {
         let q = client.from('task_occurrences').update({ scheduled_date: p.after.scheduled_date, scheduled_time: p.after.scheduled_time || null, status: 'pending', completed_at: null }).eq('id', rows.occ.id).eq('user_id', uid).eq('status', p.before.status);
         q = match(q, 'scheduled_date', p.before.scheduled_date);

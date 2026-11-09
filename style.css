@@ -92,6 +92,13 @@ html.motion-enhanced:not(.reduce-motion) dialog[open],html.motion-enhanced:not(.
 .kind-returning{background:#a9d3b31a;border-left-color:var(--green);color:#cfe6d5}
 .kind-target{background:#e3bd8614;border-left-color:var(--amber);color:var(--amber)}
 .kind-new{background:#a9d3b31a;border-left-color:var(--green);color:#cfe6d5}
+.kind-done{background:#a9d3b326;border-left:2px solid var(--green);color:#cfe6d5;font-weight:600}
+.ai-checkin{border:1px solid var(--border);border-radius:10px;background:var(--surface);padding:14px 16px;margin:0 0 8px}
+.ai-checkin p{margin:0 0 8px}.ai-checkin p:last-child{margin-bottom:0}
+.ai-checkin-goal{font-size:.875rem;color:var(--muted)}
+.ai-checkin-change{font-size:1.0625rem}.ai-checkin-old{color:var(--muted)}
+.ai-checkin-new.result-clean,.ai-checkin-new.result-difficult_day{color:var(--green)}.ai-checkin-new.result-relapse{color:var(--amber)}
+.ai-checkin-note{margin-top:6px}
 .ai-draft{border:1px solid var(--border);border-radius:10px;background:var(--surface);padding:14px 16px;margin:0 0 16px}
 .ai-draft-goal{margin:0 0 4px;font-size:.9375rem}.ai-draft-count{margin:0 0 10px}
 .ai-draft-scroll #ai-draft-list{max-height:240px;overflow-y:auto;overscroll-behavior:contain;padding-right:6px}

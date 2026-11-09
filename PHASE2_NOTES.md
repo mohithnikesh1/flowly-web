@@ -13,6 +13,8 @@ The assistant reads the user's goals, milestones and upcoming tasks and can PROP
 | Create a goal with milestones and tasks | `create_goal_plan` | 1 goal, up to 8 milestones, 15 tasks; pursuit or avoidance |
 | Add milestones or tasks to a goal | `add_to_goal` | active goal, same limits |
 | Bulk change existing tasks | `bulk_change` (shift, reschedule missed, lighten) | up to 60 tasks, one per reply |
+| Record how a day went for an avoidance goal | `log_checkin` | active avoidance goal; today or up to 7 days back; not before tracking starts or on a paused day; may replace a saved check-in |
+| Mark a task done or skipped | `set_task_status` | pending or missed task scheduled today or up to 7 days back |
 
 The AI cannot delete anything. Up to 3 single proposals per reply; one plan or addition per reply; one bulk change per reply.
 
@@ -23,19 +25,20 @@ The AI cannot delete anything. Up to 3 single proposals per reply; one plan or a
 - `ai-assistant.js`: chat panel, review popup (Before/After calendar, tick boxes), Undo button in chat.
 - `ai-apply.js`: applies and undoes changes with the signed-in user's own session. Re-checks everything at Apply time and refuses if data changed since the suggestion.
 - `ai-history.js`: "Recent AI changes" card on the Settings page.
-- SQL to run once, in order, in the Supabase SQL Editor: `sql/03-ai-change-log.sql`, `sql/04-ai-change-log-drafts.sql`, `sql/05-ai-change-log-bulk.sql`, `sql/06-pause-local-date.sql`. (`sql/02-ai-usage.sql` is a reference copy of the existing usage-limit function.)
+- SQL to run once, in order, in the Supabase SQL Editor: `sql/03-ai-change-log.sql`, `sql/04-ai-change-log-drafts.sql`, `sql/05-ai-change-log-bulk.sql`, `sql/06-pause-local-date.sql`, `sql/07-ai-change-log-recording.sql`. (`sql/02-ai-usage.sql` is a reference copy of the existing usage-limit function.)
 
 ## Security and privacy
 - The OpenAI key lives only in Supabase Edge Function secrets. Nothing secret is in the frontend or in Git.
 - The log stores the change type, a short summary and before/after values. It does not store chat text.
 - Chat memory is the last 10 messages, kept in the browser and sent with each request. Nothing is saved.
-- Usage is capped at 50 messages per day per user.
+- Usage is capped at 50 messages per day per user. Empty or too-long messages are rejected before they are counted (since version 19).
+- For check-ins, the assistant sees only the results of the last 14 days, not the reflection notes. A note is saved only if the user described the day; the popup shows it with a tick box to leave it out.
 
 ## Undo rules
-Undo works for 24 hours and only if the item has not been edited since. A plan is removed only if nothing in it was edited, completed or skipped. If any check fails, Undo changes nothing and says why. The 24-hour limit is enforced by the page, not the database.
+Undo works for 24 hours and only if the item has not been edited since. A plan is removed only if nothing in it was edited, completed or skipped. Undoing a check-in restores the earlier result and note, or removes the check-in if there was none. Undoing a task result puts the task back as pending or missed. If any check fails, Undo changes nothing and says why. The 24-hour limit is enforced by the page, not the database.
 
 ## Testing
-Run from the project folder: `node --test tests/*.test.cjs tests/*.test.mjs` (126 tests at the time of writing). Note: pass explicit file patterns, not the folder name.
+Run from the project folder: `node --test tests/*.test.cjs tests/*.test.mjs` (147 tests at the time of writing). Note: pass explicit file patterns, not the folder name.
 
 Live checklist (real site, real assistant). Tick each:
 1. Ask a normal question ("What tasks do I have coming up?"): a reply streams and no popup opens.
@@ -51,6 +54,9 @@ Live checklist (real site, real assistant). Tick each:
 11. Reload the page after applying a change: it is still listed in Settings with Undo.
 12. Phone-width layout: popup is a bottom sheet with the buttons visible.
 13. Send more than 50 messages in a day (or lower DAILY_MESSAGE_LIMIT temporarily): a clear limit message appears.
+14. Recording: say how today went for an avoidance goal. The popup shows old → new result, the score and streak change, and the note tick box. Save, check the score, Undo.
+15. Correct an earlier day ("actually I slipped on Saturday"): it replaces the saved result; Undo restores the old one. A date more than 7 days back is refused.
+16. Say you finished a task, then that you skipped another: each popup shows its week; Apply and Undo each.
 
 ## Fixes after the live checklist (October 2026)
 - The AI can move all-day tasks (a blank time now means "keep the current time").
@@ -70,5 +76,5 @@ Live checklist (real site, real assistant). Tick each:
 
 ## Ideas for later (not started)
 - AI-assisted deletion with stronger confirmation.
-- Recording check-ins and progress by chat.
+- Recording check-ins and task results by chat: built November 2026 (see the table above).
 - Voice conversations and public multi-user sign-up (Phase 3).

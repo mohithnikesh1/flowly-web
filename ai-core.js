@@ -4,7 +4,8 @@
   'use strict';
   const SEPARATOR = '\u001e'; // the server puts this between the reply text and the proposals JSON
   const DRAFT_ACTIONS = ['create_goal_plan', 'add_to_goal'];
-  const ACTIONS = ['move_occurrence', 'change_goal_target_date', 'pause_goal', 'resume_goal', 'bulk_change', ...DRAFT_ACTIONS];
+  const ACTIONS = ['move_occurrence', 'change_goal_target_date', 'pause_goal', 'resume_goal', 'bulk_change', 'log_checkin', 'set_task_status', ...DRAFT_ACTIONS];
+  const CHECKIN_RESULTS = ['clean', 'difficult_day', 'relapse'];
   const MAX_BULK_ITEMS = 60;
   const MAX_HISTORY = 10;
   const MAX_PROPOSALS = 3;
@@ -59,6 +60,15 @@
     if (!p.target || typeof p.target !== 'object' || !p.before || typeof p.before !== 'object' || !p.after || typeof p.after !== 'object') return false;
     if (DRAFT_ACTIONS.includes(p.action)) return validDraft(p);
     if (p.action === 'bulk_change') return validBulk(p);
+    if (p.action === 'log_checkin') {
+      return typeof p.target.goal_id === 'string' && isDate(p.target.checkin_date) && CHECKIN_RESULTS.includes(p.after.status) &&
+        (p.before.status === null || [...CHECKIN_RESULTS, 'missed'].includes(p.before.status)) &&
+        (p.after.note === null || typeof p.after.note === 'string') && (p.before.note === null || typeof p.before.note === 'string');
+    }
+    if (p.action === 'set_task_status') {
+      return typeof p.target.occurrence_id === 'string' && ['completed', 'skipped'].includes(p.after.status) &&
+        ['pending', 'missed'].includes(p.before.status) && isDate(p.before.scheduled_date);
+    }
     if (p.action === 'move_occurrence') return typeof p.target.occurrence_id === 'string' && isDate(p.before.scheduled_date) && isDate(p.after.scheduled_date);
     if (p.action === 'change_goal_target_date') return typeof p.target.goal_id === 'string' && isDate(p.after.target_date) && (p.before.target_date === null || isDate(p.before.target_date));
     return typeof p.target.goal_id === 'string';
@@ -351,6 +361,38 @@
     }, dates, before, after), snap);
   }
 
+  // ---------- recording by chat ----------
+  // Score and streak for an avoidance goal before and after a suggested check-in. Same rules as the planner.
+  // Returns null when the planner data needed for the calculation isn't available.
+  function checkinImpact(p, snap) {
+    try {
+      const C = snap.core;
+      const goal = (snap.goals || []).find(g => g.id === p.target.goal_id);
+      if (!goal || !goal.start_date || !Array.isArray(snap.checkins)) return null;
+      const periods = (snap.periods || []).filter(x => x.goal_id === goal.id);
+      const records = snap.checkins.filter(c => c.goal_id === goal.id);
+      const date = p.target.checkin_date;
+      const changed = records.filter(c => c.checkin_date !== date).concat([{ goal_id: goal.id, checkin_date: date, status: p.after.status }]);
+      const score = list => C.scoreDays(C.avoidanceDays(goal, list, periods, snap.timezone, snap.today));
+      return { before: score(records), after: score(changed) };
+    } catch { return null; }
+  }
+
+  function previewTaskStatus(p, snap) {
+    const C = snap.core, id = p.target.occurrence_id, date = p.before.scheduled_date;
+    const rows = [weekRow(C, date)], dates = rows.flat();
+    const base = visibleOccurrences(snap).filter(e => dates.includes(e.date));
+    const title = p.target.task_title || 'Task';
+    const before = base.map(e => (e.key === id ? { ...e, kind: 'changing' } : e));
+    if (!base.some(e => e.key === id)) before.push({ key: id, label: title, time: p.before.scheduled_time || null, status: p.before.status, kind: 'changing', date });
+    const done = p.after.status === 'completed';
+    const after = base.filter(e => e.key !== id).concat([{ key: id, label: title, time: p.before.scheduled_time || null, kind: done ? 'done' : 'skipped', date }]);
+    return finish(C, {
+      mode: 'week', rows, focusMonth: null, caption: `Week of ${C.dateLabel(rows[0][0])}`, touched: [date], note: '',
+      legend: { before: [{ kind: 'changing', text: 'This task will change' }], after: [{ kind: done ? 'done' : 'skipped', text: done ? 'Marked done' : 'Skipped' }] },
+    }, dates, before, after);
+  }
+
   // ---------- change history ----------
   // Where a logged change stands: 'undone', 'available' (can still be undone) or 'expired'.
   function historyState(entry, nowMs) {
@@ -370,11 +412,12 @@
       if (proposal.action === 'resume_goal') return withToday(previewResume(proposal, snap), snap);
       if (isDraft(proposal)) return previewDraft(proposal, snap, selection);
       if (isBulk(proposal)) return previewBulk(proposal, snap, selection);
+      if (proposal.action === 'set_task_status') return withToday(previewTaskStatus(proposal, snap), snap);
     } catch { return null; }
     return null;
   }
 
-  const api = { SEPARATOR, ACTIONS, MAX_HISTORY, MAX_PROPOSALS, splitReply, visibleText, parseReply, historyEntry, trimHistory, buildPreview, shortDate, isDraft, recurrenceText, chosenItems, historyState, isBulk, chosenBulk, MAX_BULK_ITEMS };
+  const api = { SEPARATOR, ACTIONS, MAX_HISTORY, MAX_PROPOSALS, splitReply, visibleText, parseReply, historyEntry, trimHistory, buildPreview, shortDate, isDraft, recurrenceText, chosenItems, historyState, isBulk, chosenBulk, MAX_BULK_ITEMS, checkinImpact };
   root.AiCore = api;
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
 })(typeof globalThis !== 'undefined' ? globalThis : window);

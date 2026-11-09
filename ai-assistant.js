@@ -50,9 +50,10 @@
   const WEEKDAYS = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
   const KIND_TEXT = {
     changing: 'Will move', moved: 'New spot', ghost: 'Previous spot', paused: 'Hidden while paused',
-    returning: 'Comes back', new: 'New task', skipped: 'Skipped', target: 'Target date', 'target-new': 'New target date', plain: '',
+    returning: 'Comes back', new: 'New task', skipped: 'Skipped', target: 'Target date', 'target-new': 'New target date', done: 'Marked done', plain: '',
   };
-  const IMPORTANT_KINDS = new Set(['moved', 'changing', 'target-new', 'target', 'ghost', 'skipped']);
+  const IMPORTANT_KINDS = new Set(['moved', 'changing', 'target-new', 'target', 'ghost', 'skipped', 'done']);
+  const CHECKIN_NAMES = { clean: 'Clean day', difficult_day: 'Difficult day', relapse: 'Lapse', missed: 'Missed' };
 
   function el(tag, className, text) {
     const node = document.createElement(tag);
@@ -133,6 +134,7 @@
         core: PlannerCore, today: PlannerCore.today(db.timezone), timezone: db.timezone,
         goals: db.data.goals || [], tasks: db.data.tasks || [], milestones: db.data.milestones || [],
         occurrences: db.data.task_occurrences || [], periods: db.data.goal_pause_periods || [],
+        checkins: db.data.avoidance_checkins || [],
       };
     } catch { return null; }
   }
@@ -302,6 +304,30 @@
     return selection;
   }
 
+  // Check-in suggestion: old and new result, score and streak change, and an optional note.
+  function renderCheckinPanel(container, proposal, snap, selection) {
+    const C = PlannerCore, b = proposal.before, a = proposal.after;
+    const box = el('div', 'ai-checkin');
+    box.append(el('p', 'ai-checkin-goal', `${proposal.target.goal_title} · ${C.dateLabel(proposal.target.checkin_date, { weekday: 'long', year: 'numeric' })}`));
+    const change = el('p', 'ai-checkin-change');
+    change.append(el('span', 'ai-checkin-old', b.status ? CHECKIN_NAMES[b.status] : 'Not logged'), document.createTextNode(' → '), el('strong', `ai-checkin-new result-${a.status}`, CHECKIN_NAMES[a.status]));
+    box.append(change);
+    const impact = AiCore.checkinImpact(proposal, snap);
+    if (impact) box.append(el('p', 'muted small', `Consistency ${impact.before.score} → ${impact.after.score} · Streak ${impact.before.current} → ${impact.after.current} ${impact.after.current === 1 ? 'day' : 'days'}`));
+    if (a.status === 'relapse') box.append(el('p', 'muted small', 'A lapse doesn’t erase your progress. Your history stays, and every day after this counts.'));
+    if (a.note) {
+      const label = el('label', 'ai-draft-item ai-checkin-note');
+      const cb = el('input'); cb.type = 'checkbox'; cb.checked = true;
+      cb.addEventListener('change', () => { selection.includeNote = cb.checked; });
+      const copy = el('span', 'ai-draft-text');
+      copy.append(el('span', 'ai-draft-title', `Save this note: “${a.note}”`));
+      if (b.note && b.note !== a.note) copy.append(el('span', 'muted small', `If unticked, your current note stays: “${b.note}”`));
+      label.append(cb, copy);
+      box.append(label);
+    } else if (b.note) box.append(el('p', 'muted small', `Your current note stays: “${b.note}”`));
+    container.replaceChildren(box);
+  }
+
   // Shows one proposal and resolves to { decision: 'apply' | 'cancel', selection } (Escape counts as cancel).
   function showReview(proposal, index, total) {
     if (!reviewDialog) reviewDialog = buildReviewDialog();
@@ -313,9 +339,10 @@
     $('#ai-review-reason').textContent = proposal.reason ? `Why: ${proposal.reason}` : '';
     $('#ai-review-reason').hidden = !proposal.reason;
     const bulk = AiCore.isBulk(proposal);
-    $('#ai-review-apply').textContent = AiCore.isDraft(proposal) ? 'Create selected items' : bulk ? `Apply to ${proposal.after.items.length} tasks` : 'Apply change';
+    const checkin = proposal.action === 'log_checkin';
+    $('#ai-review-apply').textContent = AiCore.isDraft(proposal) ? 'Create selected items' : bulk ? `Apply to ${proposal.after.items.length} tasks` : checkin ? 'Save check-in' : 'Apply change';
     $('#ai-review-apply').disabled = false;
-    dialog.querySelector('.ai-review-notice').textContent = AiCore.isDraft(proposal) ? 'Nothing is created until you press “Create selected items”.' : bulk ? 'Nothing changes until you press the Apply button.' : 'Nothing changes until you press Apply.';
+    dialog.querySelector('.ai-review-notice').textContent = AiCore.isDraft(proposal) ? 'Nothing is created until you press “Create selected items”.' : bulk ? 'Nothing changes until you press the Apply button.' : checkin ? 'Nothing is saved until you press “Save check-in”.' : 'Nothing changes until you press Apply.';
 
     const snap = plannerSnapshot();
     const calendar = $('#ai-review-calendar');
@@ -347,7 +374,11 @@
     dialog.querySelectorAll('[data-view]').forEach(b => { b.onclick = () => { view = b.dataset.view; draw(); }; });
 
     draftBox.classList.remove('ai-draft-scroll');
-    if (isDraft) {
+    if (checkin) {
+      draftBox.hidden = true; toolbar.hidden = true; legend.hidden = true; note.hidden = true;
+      selection = { includeNote: true };
+      renderCheckinPanel(calendar, proposal, snap, selection);
+    } else if (isDraft) {
       draftBox.hidden = false;
       const refresh = () => {
         const chosen = AiCore.chosenItems(proposal, selection);
@@ -405,7 +436,7 @@
       draft ? 'Items created.' : 'Change applied.',
       async () => {
         if (proposal.action === 'move_occurrence') jumpToDate(proposal.after.scheduled_date);
-        else if ((draft || AiCore.isBulk(proposal)) && result?.firstDate) jumpToDate(result.firstDate);
+        else if (result?.firstDate) jumpToDate(result.firstDate);
       }
     );
     if (!ok) {

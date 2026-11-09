@@ -1,6 +1,13 @@
 # Goal Planner — Claude handoff
 
-## Latest status (October 2, 2026): Phase 2 live and checked
+## Latest status (November 9, 2026): maintenance done, recording by chat built
+- The Supabase project had been paused for inactivity; it was restored. Public sign-up is now off. Leaked-password protection needs the Pro plan, so it is not on.
+- Live checks passed in Brave: planner flows, AI Apply/Undo (move, plan, bulk), the AI refusing deletion, and two-account isolation (testuser2 cannot read, edit, delete or attach to testuser1's data).
+- Commit 56c2c86: empty or too-long messages no longer use the daily AI limit. Edge Function `ai-chat` version 19 is deployed.
+- New feature, built and tested locally (147 tests): recording check-ins (`log_checkin`) and task results (`set_task_status`) by chat, with review popup and Undo. Live rollout needs `sql/07-ai-change-log-recording.sql`, function version 20, a push of the page files, and checklist items 14–16 in `PHASE2_NOTES.md`.
+- Testing tip: an automated browser must keep the window rendering (in front); the review popup's close event waits for a screen frame.
+
+## Earlier status (October 2, 2026): Phase 2 live and checked
 Phase 2 was pushed to the Hugging Face Space on September 20. On October 1–2 Claude (Claude Code) ran the 13-point live checklist on a local server against the real Supabase project; all points passed after fixes (all-day AI moves, bulk per-day limits, timezone pause dates, phone layout, Settings refresh). Those fixes are committed and pushed, `sql/06-pause-local-date.sql` is applied, and Edge Function `ai-chat` is at version 18. See "Fixes after the live checklist" in `PHASE2_NOTES.md`. Next: choose the next feature (candidates in `PHASE2_NOTES.md`, "Ideas for later"). The September 20 status below is history.
 
 ## Earlier status (September 20, 2026): Phase 2 built and locally verified
