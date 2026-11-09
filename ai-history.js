@@ -49,6 +49,9 @@
   async function load() {
     if (loading || !card || typeof db === 'undefined' || !db.user) return;
     loading = true; statusEl.textContent = 'Loading…';
+    // Saved copies of deleted items are only needed for Undo. Once the window ends, keep just the one-line summary.
+    // Best effort: a failure here never blocks the list.
+    try { await db.client.from('ai_change_log').update({ before_state: { cleared: true } }).eq('user_id', db.user.id).in('action', AiApply.DELETE_ACTIONS).lt('undo_expires_at', new Date().toISOString()); } catch { /* ignore */ }
     try {
       const { data, error } = await db.client.from('ai_change_log').select('*').eq('user_id', db.user.id).order('created_at', { ascending: false }).limit(LIMIT);
       if (error) throw new Error(AiApply.SETUP_MESSAGE);

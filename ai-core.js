@@ -4,7 +4,9 @@
   'use strict';
   const SEPARATOR = '\u001e'; // the server puts this between the reply text and the proposals JSON
   const DRAFT_ACTIONS = ['create_goal_plan', 'add_to_goal'];
-  const ACTIONS = ['move_occurrence', 'change_goal_target_date', 'pause_goal', 'resume_goal', 'bulk_change', 'log_checkin', 'set_task_status', ...DRAFT_ACTIONS];
+  const DELETE_ACTIONS = ['delete_goal', 'delete_milestone', 'delete_task'];
+  const ACTIONS = ['move_occurrence', 'change_goal_target_date', 'pause_goal', 'resume_goal', 'bulk_change', 'log_checkin', 'set_task_status', ...DRAFT_ACTIONS, ...DELETE_ACTIONS];
+  const isDelete = (p) => DELETE_ACTIONS.includes(p?.action);
   const CHECKIN_RESULTS = ['clean', 'difficult_day', 'relapse'];
   const MAX_BULK_ITEMS = 60;
   const MAX_HISTORY = 10;
@@ -60,6 +62,10 @@
     if (!p.target || typeof p.target !== 'object' || !p.before || typeof p.before !== 'object' || !p.after || typeof p.after !== 'object') return false;
     if (DRAFT_ACTIONS.includes(p.action)) return validDraft(p);
     if (p.action === 'bulk_change') return validBulk(p);
+    if (isDelete(p)) {
+      const kind = p.action.slice('delete_'.length);
+      return p.target.kind === kind && typeof p.target.id === 'string' && typeof p.target.title === 'string' && typeof p.before.title === 'string';
+    }
     if (p.action === 'log_checkin') {
       return typeof p.target.goal_id === 'string' && isDate(p.target.checkin_date) && CHECKIN_RESULTS.includes(p.after.status) &&
         (p.before.status === null || [...CHECKIN_RESULTS, 'missed'].includes(p.before.status)) &&
@@ -417,7 +423,7 @@
     return null;
   }
 
-  const api = { SEPARATOR, ACTIONS, MAX_HISTORY, MAX_PROPOSALS, splitReply, visibleText, parseReply, historyEntry, trimHistory, buildPreview, shortDate, isDraft, recurrenceText, chosenItems, historyState, isBulk, chosenBulk, MAX_BULK_ITEMS, checkinImpact };
+  const api = { SEPARATOR, ACTIONS, MAX_HISTORY, MAX_PROPOSALS, splitReply, visibleText, parseReply, historyEntry, trimHistory, buildPreview, shortDate, isDraft, recurrenceText, chosenItems, historyState, isBulk, chosenBulk, MAX_BULK_ITEMS, checkinImpact, isDelete, DELETE_ACTIONS };
   root.AiCore = api;
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
 })(typeof globalThis !== 'undefined' ? globalThis : window);

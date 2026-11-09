@@ -174,11 +174,13 @@
         <p class="muted small">If you apply it, you can undo it from the chat for 24 hours.</p>
         <div class="dialog-actions">
           <button type="button" id="ai-review-cancel" autofocus>Cancel</button>
+          <button type="button" id="ai-review-archive" hidden>Archive instead</button>
           <button type="button" id="ai-review-apply" class="primary">Apply change</button>
         </div>
       </div>`;
     document.body.appendChild(dialog);
     dialog.querySelector('#ai-review-cancel').addEventListener('click', () => dialog.close('cancel'));
+    dialog.querySelector('#ai-review-archive').addEventListener('click', () => dialog.close('archive'));
     dialog.querySelector('#ai-review-apply').addEventListener('click', () => dialog.close('apply'));
     return dialog;
   }
@@ -328,6 +330,32 @@
     container.replaceChildren(box);
   }
 
+  // Deletion: exactly what will be removed, counted from the full planner data, and a tick box that enables Delete.
+  function renderDeletePanel(container, proposal, snap, applyButton) {
+    const kind = proposal.target.kind;
+    const data = snap ? { goals: snap.goals, milestones: snap.milestones, tasks: snap.tasks, task_occurrences: snap.occurrences, avoidance_checkins: snap.checkins, goal_pause_periods: snap.periods } : null;
+    const scope = data ? AiApply.deletionScope(kind, proposal.target.id, data) : null;
+    const box = el('div', 'ai-delete');
+    const n = (count, word) => `${count} ${word}${count === 1 ? '' : 's'}`;
+    box.append(el('p', 'ai-delete-title', kind === 'goal' ? `Goal: ${proposal.target.title}` : `${kind === 'task' ? 'Task' : 'Milestone'}: ${proposal.target.title} · in “${proposal.target.goal_title}”`));
+    if (scope?.item) {
+      const c = scope.counts, parts = [];
+      if (kind === 'goal') parts.push(n(c.milestones, 'milestone'), n(c.tasks, 'task'));
+      if (kind !== 'milestone') parts.push(`${n(c.days, 'scheduled day')} (${c.doneDays} completed)`);
+      if (kind === 'goal' && c.checkins) parts.push(n(c.checkins, 'check-in'));
+      box.append(el('p', '', kind === 'milestone'
+        ? `Removes this milestone. ${c.linkedTasks ? `Its ${n(c.linkedTasks, 'task')} ${c.linkedTasks === 1 ? 'stays' : 'stay'} on the goal without a milestone.` : 'No tasks are linked to it.'}`
+        : `Removes ${parts.join(', ')}.`));
+    } else box.append(el('p', 'muted small', 'The details of this item aren’t loaded here. Please check it in the planner before deleting.'));
+    if (kind === 'goal') box.append(el('p', 'muted small', 'Archiving keeps all of its history and hides it from your plans. You can reactivate it later.'));
+    const label = el('label', 'ai-draft-item ai-delete-ack');
+    const cb = el('input'); cb.type = 'checkbox';
+    cb.addEventListener('change', () => { applyButton.disabled = !cb.checked; });
+    const copy = el('span', 'ai-draft-text'); copy.append(el('span', 'ai-draft-title', 'I understand this removes its history.'));
+    label.append(cb, copy); box.append(label);
+    container.replaceChildren(box);
+  }
+
   // Shows one proposal and resolves to { decision: 'apply' | 'cancel', selection } (Escape counts as cancel).
   function showReview(proposal, index, total) {
     if (!reviewDialog) reviewDialog = buildReviewDialog();
@@ -340,9 +368,12 @@
     $('#ai-review-reason').hidden = !proposal.reason;
     const bulk = AiCore.isBulk(proposal);
     const checkin = proposal.action === 'log_checkin';
-    $('#ai-review-apply').textContent = AiCore.isDraft(proposal) ? 'Create selected items' : bulk ? `Apply to ${proposal.after.items.length} tasks` : checkin ? 'Save check-in' : 'Apply change';
-    $('#ai-review-apply').disabled = false;
-    dialog.querySelector('.ai-review-notice').textContent = AiCore.isDraft(proposal) ? 'Nothing is created until you press “Create selected items”.' : bulk ? 'Nothing changes until you press the Apply button.' : checkin ? 'Nothing is saved until you press “Save check-in”.' : 'Nothing changes until you press Apply.';
+    const deleting = AiCore.isDelete(proposal);
+    $('#ai-review-apply').textContent = AiCore.isDraft(proposal) ? 'Create selected items' : bulk ? `Apply to ${proposal.after.items.length} tasks` : checkin ? 'Save check-in' : deleting ? 'Delete' : 'Apply change';
+    $('#ai-review-apply').disabled = deleting;
+    $('#ai-review-apply').className = deleting ? 'primary destructive' : 'primary';
+    $('#ai-review-archive').hidden = !(deleting && proposal.target.kind === 'goal');
+    dialog.querySelector('.ai-review-notice').textContent = AiCore.isDraft(proposal) ? 'Nothing is created until you press “Create selected items”.' : bulk ? 'Nothing changes until you press the Apply button.' : checkin ? 'Nothing is saved until you press “Save check-in”.' : deleting ? 'Nothing is deleted until you tick the box and press Delete.' : 'Nothing changes until you press Apply.';
 
     const snap = plannerSnapshot();
     const calendar = $('#ai-review-calendar');
@@ -374,7 +405,10 @@
     dialog.querySelectorAll('[data-view]').forEach(b => { b.onclick = () => { view = b.dataset.view; draw(); }; });
 
     draftBox.classList.remove('ai-draft-scroll');
-    if (checkin) {
+    if (deleting) {
+      draftBox.hidden = true; toolbar.hidden = true; legend.hidden = true; note.hidden = true;
+      renderDeletePanel(calendar, proposal, snap, $('#ai-review-apply'));
+    } else if (checkin) {
       draftBox.hidden = true; toolbar.hidden = true; legend.hidden = true; note.hidden = true;
       selection = { includeNote: true };
       renderCheckinPanel(calendar, proposal, snap, selection);
@@ -410,7 +444,7 @@
     return new Promise(resolve => {
       const onClose = () => {
         dialog.removeEventListener('close', onClose);
-        resolve({ decision: dialog.returnValue === 'apply' ? 'apply' : 'cancel', selection });
+        resolve({ decision: ['apply', 'archive'].includes(dialog.returnValue) ? dialog.returnValue : 'cancel', selection });
       };
       dialog.returnValue = '';
       dialog.addEventListener('close', onClose);
@@ -447,9 +481,17 @@
     window.dispatchEvent(new Event('ai-change-log-updated'));
   }
 
+  // "Archive instead" on a goal deletion: the planner's own archive, which keeps the history. Not an AI change, so not logged.
+  async function archiveInstead(proposal) {
+    let failure = null;
+    const ok = await change(async () => { try { await db.transition(proposal.target.id, 'abandoned'); } catch (e) { failure = e; throw e; } }, 'Goal archived.');
+    addPlainMessage('assistant', ok ? `Archived “${proposal.target.title}” instead. Its history is kept, and you can reactivate it from Goals.` : `I couldn’t archive “${proposal.target.title}”. ${failure ? failure.message : 'Nothing was changed.'}`);
+  }
+
   function addAppliedMessage(proposal, entry, warning, summary) {
     const draft = AiCore.isDraft(proposal);
-    const bubble = addPlainMessage('assistant', `${draft ? 'Created' : 'Applied'}: ${summary}`);
+    const deleted = AiCore.isDelete(proposal);
+    const bubble = addPlainMessage('assistant', `${draft ? 'Created' : deleted ? 'Deleted' : 'Applied'}: ${summary}`);
     bubble.classList.add('ai-bubble-applied');
     if (warning) bubble.append(el('p', 'muted small', warning));
     if (!entry) return;
@@ -464,7 +506,7 @@
         'Change undone.',
         async () => { if (proposal.action === 'move_occurrence') jumpToDate(proposal.before.scheduled_date); }
       );
-      if (ok) { note.textContent = draft ? 'Undone. The items the AI created have been removed.' : 'Undone. Your calendar is back to how it was.'; undoButton.remove(); window.dispatchEvent(new Event('ai-change-log-updated')); }
+      if (ok) { note.textContent = draft ? 'Undone. The items the AI created have been removed.' : deleted ? 'Undone. Everything that was deleted is back.' : 'Undone. Your calendar is back to how it was.'; undoButton.remove(); window.dispatchEvent(new Event('ai-change-log-updated')); }
       else { note.textContent = failure ? failure.message : 'Undo could not run right now. Please try again.'; if (failure) undoButton.remove(); else undoButton.disabled = false; }
     });
     bubble.append(note, undoButton);
@@ -475,6 +517,7 @@
     for (let i = 0; i < proposals.length; i++) {
       const { decision, selection } = await showReview(proposals[i], i, proposals.length);
       if (decision === 'apply') await applyProposal(proposals[i], selection);
+      else if (decision === 'archive') await archiveInstead(proposals[i]);
       else addPlainMessage('assistant', `Cancelled: ${proposals[i].summary}. Nothing was ${AiCore.isDraft(proposals[i]) ? 'created' : 'changed'}.`);
     }
     document.getElementById('ai-input')?.focus();

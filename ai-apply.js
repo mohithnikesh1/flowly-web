@@ -85,6 +85,7 @@
     if (entry.undone_at) fail('This change was already undone.');
     if (entry.undo_expires_at && Date.parse(entry.undo_expires_at) < Date.now()) fail(`The ${UNDO_HOURS}-hour Undo window has passed.`);
     if (isDraft(entry.action)) return checkUndoDraft(entry, data);
+    if (isDeleteAction(entry.action)) return checkUndoDelete(entry, data);
     if (entry.action === 'bulk_change') return checkUndoBulk(entry, data);
     const a = entry.after_state;
     if (entry.action === 'move_occurrence') {
@@ -229,6 +230,53 @@
       todo.push({ occ, a, b });
     }
     return { todo };
+  }
+
+  // ---------- deletion with a saved copy for Undo ----------
+  const DELETE_KIND = { delete_goal: 'goal', delete_milestone: 'milestone', delete_task: 'task' };
+  const KIND_TABLE = { goal: 'goals', milestone: 'milestones', task: 'tasks' };
+  const RESTORE_ORDER = ['goals', 'milestones', 'tasks', 'task_occurrences', 'avoidance_checkins', 'goal_pause_periods'];
+  const isDeleteAction = (action) => action in DELETE_KIND;
+
+  // Everything the database removes with the item (its cascades), plus tasks a deleted milestone was linked to.
+  function deletionScope(kind, id, data) {
+    const rows = { goals: [], milestones: [], tasks: [], task_occurrences: [], avoidance_checkins: [], goal_pause_periods: [] };
+    let item = null, relink = [];
+    if (kind === 'goal') {
+      item = data.goals.find(g => g.id === id) || null;
+      if (item) {
+        rows.goals = [item];
+        rows.milestones = (data.milestones || []).filter(m => m.goal_id === id);
+        rows.tasks = data.tasks.filter(t => t.goal_id === id);
+        const taskIds = new Set(rows.tasks.map(t => t.id));
+        rows.task_occurrences = data.task_occurrences.filter(o => taskIds.has(o.task_id));
+        rows.avoidance_checkins = (data.avoidance_checkins || []).filter(c => c.goal_id === id);
+        rows.goal_pause_periods = (data.goal_pause_periods || []).filter(p => p.goal_id === id);
+      }
+    } else if (kind === 'milestone') {
+      item = (data.milestones || []).find(m => m.id === id) || null;
+      if (item) { rows.milestones = [item]; relink = data.tasks.filter(t => t.milestone_id === id).map(t => t.id); }
+    } else if (kind === 'task') {
+      item = data.tasks.find(t => t.id === id) || null;
+      if (item) { rows.tasks = [item]; rows.task_occurrences = data.task_occurrences.filter(o => o.task_id === id); }
+    }
+    const days = rows.task_occurrences;
+    const counts = {
+      milestones: kind === 'goal' ? rows.milestones.length : 0, tasks: kind === 'goal' ? rows.tasks.length : 0, linkedTasks: relink.length,
+      days: days.length, doneDays: days.filter(o => o.status === 'completed').length, checkins: rows.avoidance_checkins.length,
+    };
+    return { item, rows, relink, counts };
+  }
+
+  function checkUndoDelete(entry, data) {
+    const b = entry.before_state;
+    if (!b || !b.rows) fail('The saved copy for this deletion is no longer available, so it can’t be undone.');
+    if ((data[KIND_TABLE[b.kind]] || []).some(r => r.id === entry.target_id)) fail('This item exists again, so there is nothing to restore.');
+    if (b.kind !== 'goal') {
+      const parent = b.kind === 'milestone' ? b.rows.milestones[0]?.goal_id : b.rows.tasks[0]?.goal_id;
+      if (!data.goals.some(g => g.id === parent)) fail('Its goal has been deleted since, so it can’t be restored.');
+    }
+    return b;
   }
 
   function match(query, column, value) { return value === null || value === undefined ? query.is(column, null) : query.eq(column, value); }
@@ -421,8 +469,51 @@
       return { ...result, firstDate: occ.scheduled_date };
     }
 
+    // The copy is logged first; if that fails, nothing is deleted. If the delete then fails, the log entry is marked as not done.
+    async function applyDelete(p) {
+      const kind = DELETE_KIND[p.action], uid = db.user.id;
+      const data = await db.read();
+      const scope = deletionScope(kind, p.target.id, data);
+      if (!scope.item) fail('That item no longer exists. Nothing was deleted.');
+      if (scope.item.title !== p.before.title) fail(STALE);
+      const { data: entry, error } = await logRows().insert({
+        user_id: uid, action: p.action, target_id: p.target.id, summary: String(p.summary).slice(0, 300),
+        before_state: { kind, rows: scope.rows, relink: scope.relink, counts: scope.counts }, after_state: { deleted: true },
+      }).select().single();
+      if (error || !entry) fail(`A copy for Undo couldn’t be saved, so nothing was deleted. ${error?.message || ''}`.trim());
+      const { data: gone, error: delError } = await client.from(KIND_TABLE[kind]).delete().eq('id', p.target.id).eq('user_id', uid).select('id');
+      if (delError || !gone || gone.length !== 1) {
+        await logRows().update({ undone_at: new Date().toISOString(), summary: `Not deleted: ${p.summary}`.slice(0, 300), before_state: { cleared: true } }).eq('id', entry.id).eq('user_id', uid);
+        fail(`${delError?.message || 'The item could not be deleted.'} Nothing was deleted.`);
+      }
+      return { entry };
+    }
+
+    // Restores the saved rows with their original ids, parents first. If any insert fails, what was restored is removed again.
+    async function restoreDeleted(entry, data) {
+      const b = checkUndoDelete(entry, data), uid = db.user.id;
+      const rows = { ...b.rows };
+      if (b.kind === 'task') rows.tasks = rows.tasks.map(t => (t.milestone_id && !(data.milestones || []).some(m => m.id === t.milestone_id) ? { ...t, milestone_id: null } : t));
+      try {
+        for (const table of RESTORE_ORDER) {
+          const list = rows[table] || [];
+          for (let i = 0; i < list.length; i += 200) {
+            const { error } = await client.from(table).insert(list.slice(i, i + 200));
+            if (error) throw new Error(error.message);
+          }
+        }
+      } catch (error) {
+        try { await client.from(KIND_TABLE[b.kind]).delete().eq('id', entry.target_id).eq('user_id', uid); } catch { /* reported below */ }
+        fail(`Undo couldn’t finish (${error.message}), so nothing was restored.`);
+      }
+      if (b.kind === 'milestone' && b.relink?.length) {
+        await client.from('tasks').update({ milestone_id: entry.target_id }).in('id', b.relink).eq('user_id', uid).is('milestone_id', null);
+      }
+    }
+
     async function apply(p, selection) {
       await preflight(); // never change data if the change could not be logged for Undo
+      if (isDeleteAction(p.action)) return applyDelete(p);
       if (isDraft(p.action)) return applyDraft(p, selection);
       if (p.action === 'bulk_change') return applyBulk(p, selection);
       const data = await db.read();
@@ -456,9 +547,14 @@
     async function undo(entry) {
       const data = await db.read();
       checkUndo(entry, data);
-      if (isDraft(entry.action)) await undoDraft(entry, data); else if (entry.action === 'bulk_change') await undoBulk(entry, data); else await revert(entry, data);
+      if (isDraft(entry.action)) await undoDraft(entry, data);
+      else if (entry.action === 'bulk_change') await undoBulk(entry, data);
+      else if (isDeleteAction(entry.action)) await restoreDeleted(entry, data);
+      else await revert(entry, data);
       const undoneAt = new Date().toISOString();
-      const { error } = await logRows().update({ undone_at: undoneAt }).eq('id', entry.id).eq('user_id', db.user.id).is('undone_at', null);
+      // A restored deletion no longer needs its saved copy.
+      const changes = isDeleteAction(entry.action) ? { undone_at: undoneAt, before_state: { cleared: true } } : { undone_at: undoneAt };
+      const { error } = await logRows().update(changes).eq('id', entry.id).eq('user_id', db.user.id).is('undone_at', null);
       entry.undone_at = undoneAt;
       return error ? { warning: 'The change was undone, but the log could not be updated.' } : {};
     }
@@ -466,5 +562,5 @@
     return { apply, undo };
   }
 
-  return { create, checkApply, checkUndo, chosenItems, UNDO_HOURS, SETUP_MESSAGE };
+  return { create, checkApply, checkUndo, chosenItems, deletionScope, isDeleteAction, DELETE_ACTIONS: Object.keys(DELETE_KIND), UNDO_HOURS, SETUP_MESSAGE };
 });
