@@ -15,7 +15,7 @@ Check out the configuration reference at https://huggingface.co/docs/hub/spaces-
 
 A personal goal, milestone and calendar planner using a Hugging Face Static Space and Supabase, with an AI planning assistant.
 
-**Status:** Phase 1 (planner) and Phase 2 (AI assistant) are complete and live. Phase 3 (voice and public sign-up) has not started.
+**Status:** Phase 1 (planner) and Phase 2 (AI assistant, including recording by chat, schedule editing and AI-assisted deletion) are complete and live. Phase 3 (voice and public sign-up) has not started.
 
 - Today / Week / Month calendar and individual rescheduling
 - Goal and milestone management

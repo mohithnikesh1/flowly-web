@@ -1,10 +1,10 @@
 # Goal Planner — Claude handoff
 
-## Latest status (November 9, 2026): maintenance done, Phase 2 wrap-up in progress
-The owner wants the Phase 2 wrap-up to go live in one rollout at the end, from the local branch `phase-recording`. Scope: recording by chat, schedule editing and AI-assisted deletion, all built and tested locally. Don't deploy, push or run SQL piecemeal.
-- Rollout, in this order: run `sql/07` then `sql/08`; the owner merges `phase-recording` into `main` and pushes; deploy `ai-chat` as version 20 (`supabase/functions/ai-chat`, verify_jwt off); run checklist items 14–19 in `PHASE2_NOTES.md` with [Claude]-marked test data on testuser1, then clean up.
-- AI-assisted deletion: see the table and Undo rules in `PHASE2_NOTES.md`. Before deleting, a full copy is saved in the change log; Undo restores rows with their original ids. Until `sql/08` runs, the live log rejects delete entries, so the app refuses to delete (verified safe).
-- Schedule editing, built and tested locally: see "Schedule editing" in `PHASE1_NOTES.md`. No SQL needed. The confirmation box also now fits its content (it used to stretch to nearly full height).
+## Latest status (November 9, 2026): Phase 2 wrap-up live
+Phase 2 is complete. The wrap-up went live in one rollout on November 9: `sql/07` and `sql/08` applied, commit 8c90945 pushed to the Space, Edge Function `ai-chat` version 20 deployed (verified identical to the commit, verify_jwt off). Live checklist items 14–19 in `PHASE2_NOTES.md` passed on the deployed site with the real assistant, using [Claude]-marked test data on testuser1, which was then removed. Next: Phase 3 (voice, public sign-up), not started.
+- Recording by chat: check-ins and task results, today or up to 7 days back, with review popup and Undo.
+- AI-assisted deletion: see the table and Undo rules in `PHASE2_NOTES.md`. Before deleting, a full copy is saved in the change log; Undo restores rows with their original ids (live-tested on a task, a milestone and a goal with 126 days).
+- Schedule editing: see "Schedule editing" in `PHASE1_NOTES.md`. No SQL needed. The confirmation box also now fits its content (it used to stretch to nearly full height).
 - The Supabase project had been paused for inactivity; it was restored. Public sign-up is now off. Leaked-password protection needs the Pro plan, so it is not on.
 - Live checks passed in Brave: planner flows, AI Apply/Undo (move, plan, bulk), the AI refusing deletion, and two-account isolation (testuser2 cannot read, edit, delete or attach to testuser1's data).
 - Commit 56c2c86: empty or too-long messages no longer use the daily AI limit. Edge Function `ai-chat` version 19 is deployed.

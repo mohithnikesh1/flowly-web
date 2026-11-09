@@ -1,6 +1,6 @@
 # Phase 2 notes: AI assistant that proposes and applies changes
 
-Status: live. Pushed to the Hugging Face Space on September 20, 2026. The 13-point live checklist below was run on October 1–2, 2026 (locally, against the real Supabase project and OpenAI); all 13 passed after the fixes listed under "Fixes after the live checklist". Edge Function `ai-chat` is at version 18.
+Status: live. Pushed to the Hugging Face Space on September 20, 2026; the wrap-up (recording by chat, AI-assisted deletion; checklist items 14–19) went live on November 9, 2026 with Edge Function `ai-chat` version 20. The 13-point live checklist below was run on October 1–2, 2026 (locally, against the real Supabase project and OpenAI); all 13 passed after the fixes listed under "Fixes after the live checklist".
 
 ## What it does
 The assistant reads the user's goals, milestones and upcoming tasks and can PROPOSE changes. Nothing changes until the user reviews a popup and presses the Apply button. Every applied change is logged and can be undone for 24 hours.
