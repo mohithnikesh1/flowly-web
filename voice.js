@@ -60,6 +60,7 @@
     micOff: '<path d="M9 9v3a3 3 0 0 0 5.1 2.1M15 9.3V6a3 3 0 0 0-5.7-1.3"/><path d="M5 11a7 7 0 0 0 11.5 5.4M19 11a7 7 0 0 1-.6 2.8M12 18v3M3 3l18 18"/>',
     stop: '<rect x="7" y="7" width="10" height="10" rx="2"/>',
     end: '<path d="M18 6 6 18M6 6l12 12"/>',
+    done: '<path d="m5 12 4.5 4.5L19 7"/>',
   };
   const iconButton = (icon, labelText) => {
     const b = el('button'); b.type = 'button'; b.title = labelText; b.setAttribute('aria-label', labelText);
@@ -76,9 +77,10 @@
   startBtn.innerHTML = '<span class="orion-start-icon" aria-hidden="true"><i></i><i></i><i></i></span><span class="orion-start-label">Talk to Orion</span>';
   startBtn.title = 'Start Orion. It uses your microphone; audio is turned into text and never stored.';
   const controls = el('div', 'orion-controls');
-  const micBtn = iconButton('mic', 'Mute'), stopBtn = iconButton('stop', 'Stop reply'), endBtn = iconButton('end', 'End voice session');
+  const doneBtn = iconButton('done', 'Done talking'), micBtn = iconButton('mic', 'Mute'), stopBtn = iconButton('stop', 'Stop reply'), endBtn = iconButton('end', 'End voice session');
   micBtn.setAttribute('aria-pressed', 'false');
-  controls.append(micBtn, stopBtn, endBtn); controls.hidden = true; stopBtn.hidden = true;
+  doneBtn.classList.add('orion-done');
+  controls.append(doneBtn, micBtn, stopBtn, endBtn); controls.hidden = true; stopBtn.hidden = true; doneBtn.hidden = true;
   const naturalBtn = el('button', 'orion-natural', 'Natural voice'); naturalBtn.type = 'button';
   naturalBtn.title = "Download Orion's natural voice for a much better experience (one time, about 90-300 MB; it then runs on this device).";
   strip.append(core, name, canvas, stateText, startBtn, naturalBtn, controls);
@@ -134,6 +136,10 @@
     root.dataset.state = state;
     stateText.textContent = text || LABELS[state] || '';
     stopBtn.hidden = !(state === 'speaking' || state === 'thinking');
+    doneBtn.hidden = state !== 'hearing';
+    clearTimeout(S.longTurnTimer);
+    // A long turn in a noisy place: point out that tapping Done sends it now.
+    if (state === 'hearing') S.longTurnTimer = setTimeout(() => { if (S.state === 'hearing') showCaption('Still listening. Tap Done when you have finished.', 5000); }, 9000);
     if (reducedMotion()) draw(performance.now());
   }
   let captionTimer = 0;
@@ -230,7 +236,7 @@
     try {
       S.ctx = new AudioContext();
       await S.ctx.resume();
-      S.stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true, channelCount: 1 } });
+      S.stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: false, channelCount: 1 } });
       await S.ctx.audioWorklet.addModule('voice-worklet.js');
       S.source = S.ctx.createMediaStreamSource(S.stream);
       S.node = new AudioWorkletNode(S.ctx, 'orion-capture');
@@ -347,6 +353,13 @@
     else say(`I couldn't undo that. ${r.reason}`, 'listen');
   }
 
+  // Done talking: send what was heard so far, right now.
+  function finishTurn() {
+    if (S.state !== 'hearing' || !S.recording) return;
+    note('turn ended by the Done button');
+    const chunks = S.recording; S.recording = null; S.vad.reset();
+    transcribe(chunks, performance.now());
+  }
   async function transcribe(chunks, endedAt) {
     setState('thinking');
     S.turn = { ended: endedAt };
@@ -582,6 +595,7 @@
   micBtn.addEventListener('click', () => setMuted(!S.muted));
   stopBtn.addEventListener('click', () => { S.request++; cancelSpeech(); try { AiAssistant.cancel(); } catch { /* nothing streaming */ } S.expecting = false; S.replyDone = true; fadeCaption(600); afterSpeech(); });
   endBtn.addEventListener('click', end);
+  doneBtn.addEventListener('click', (e) => { e.stopPropagation(); finishTurn(); });
 
   // Voice choice lives in Settings.
   const settingsCard = document.querySelector('#settings-view .settings-card');

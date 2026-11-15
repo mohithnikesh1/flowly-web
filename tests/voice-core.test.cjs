@@ -130,3 +130,45 @@ test('undo by voice: requests about something specific, or other requests, go to
     assert.equal(V.isUndoCommand(t), false, t);
   }
 });
+
+// Background noise after the user stops talking (testers: "Orion keeps listening after I stop").
+// Real speech rises and falls; this makes a speech-like signal around a level, and a steady hum with tiny jitter.
+function speechLike(ms, level) { const out = []; for (let t = 0; t < ms; t += 21) out.push([21, level + 6 * Math.sin(t / 45) + (t % 150 < 40 ? -9 : 0)]); return out; }
+function hum(ms, level) { const out = []; for (let t = 0; t < ms; t += 21) out.push([21, level + 0.6 * Math.sin(t / 30)]); return out; }
+
+test('speech detection: a noisy room after the user stops (noise well below their voice) still ends the turn quickly', () => {
+  const events = run(V.createVad(), [[800, -65], ...speechLike(1500, -28), ...hum(4000, -46)]);
+  assert.deepEqual(events.map(e => e[0]), ['start', 'end']);
+  assert.ok(events[1][1] < 2300 + 1200, `ends within about a second (ended at ${events[1][1] - 2300} ms after speech)`);
+});
+
+test('speech detection: a mic turning its gain up in the pause (noise rising toward the voice) still ends the turn', () => {
+  const rising = []; for (let t = 0; t < 4000; t += 21) rising.push([21, Math.min(-38, -58 + t / 100) + 0.5 * Math.sin(t / 30)]);
+  const events = run(V.createVad(), [[800, -65], ...speechLike(1500, -28), ...rising]);
+  assert.deepEqual(events.map(e => e[0]), ['start', 'end']);
+  assert.ok(events[1][1] < 2300 + 2000, `ends within about two seconds (ended at ${events[1][1] - 2300} ms after speech)`);
+});
+
+test('speech detection: a steady fan that starts while the user is talking does not hold the turn open', () => {
+  const events = run(V.createVad(), [[800, -65], ...speechLike(1200, -28), ...hum(5000, -38)]);
+  assert.deepEqual(events.map(e => e[0]), ['start', 'end']);
+  assert.ok(events[1][1] < 2000 + 1700, `ends within about 1.7 s (ended at ${events[1][1] - 2000} ms after speech)`);
+});
+
+test('speech detection: natural speech with dips and short pauses is not cut off early', () => {
+  const events = run(V.createVad(), [[800, -65], ...speechLike(1200, -28), [400, -60], ...speechLike(1200, -30), [1500, -65]]);
+  assert.deepEqual(events.map(e => e[0]), ['start', 'end']);
+  assert.ok(events[1][1] > 800 + 1200 + 400 + 1200, 'the turn ends only after the second phrase');
+});
+
+test('speech detection: the safety limit is 20 seconds', () => {
+  const events = run(V.createVad(), [[800, -65], ...speechLike(25000, -28)]);
+  assert.equal(events[1][0], 'max');
+  assert.ok(events[1][1] - events[0][1] <= 20100);
+});
+
+test('speech detection: after the 20-second limit the voice is not mistaken for background noise', () => {
+  const vad = V.createVad();
+  run(vad, [[800, -65], ...speechLike(21000, -28)]);
+  assert.ok(vad.floor < -45, 'the background estimate stays near the quiet room (' + Math.round(vad.floor) + ' dB)');
+});

@@ -14,32 +14,68 @@
 
   // Speech detector driven by loudness, with a background-noise estimate that adapts slowly.
   // push(db, ms) returns 'start' when speech begins, 'end' after a pause, 'max' if a clip runs too long, or null.
+  // The end of speech is judged against the speaker's own voice, not only the room: sound well below how loud they were
+  // speaking counts as silence, and steady, flat sound (a fan, hum or traffic; speech always rises and falls) counts as
+  // background noise. Otherwise a noisy room, or a microphone turning its gain up in a pause, can keep a turn open.
   function createVad(options = {}) {
-    const o = { startMargin: 14, endMargin: 8, minLevel: -55, startFrames: 4, silenceMs: 600, minSpeechMs: 300, maxSpeechMs: 28000, warmupMs: 500, ...options };
+    const o = { startMargin: 14, endMargin: 8, minLevel: -55, startFrames: 4, silenceMs: 600, minSpeechMs: 300, maxSpeechMs: 20000, warmupMs: 500,
+      dropDb: 14, steadyMs: 900, steadyStdDb: 2, ...options };
     let floor = o.initialFloor ?? -60, loud = 0, loudSince = 0, speaking = false, startedAt = 0, lastLoudAt = 0, firstAt = null;
+    let voice = null, recent = [];
+    function steadyNoise(ms) {
+      // The last steadyMs of sound is flat and clearly quieter than the voice: background, not speech.
+      while (recent.length && ms - recent[0].ms > o.steadyMs) recent.shift();
+      if (recent.length < 4 || ms - recent[0].ms < o.steadyMs * 0.8) return null;
+      const mean = recent.reduce((s, r) => s + r.db, 0) / recent.length;
+      const sd = Math.sqrt(recent.reduce((s, r) => s + (r.db - mean) ** 2, 0) / recent.length);
+      return sd < o.steadyStdDb && voice !== null && mean < voice - 6 ? mean : null;
+    }
+    // Between turns: a steady sound that lasts (a fan switched on, the mic's gain settling) becomes the new background.
+    function steadyLevel(ms) {
+      while (recent.length && ms - recent[0].ms > o.steadyMs) recent.shift();
+      if (recent.length < 4 || ms - recent[0].ms < o.steadyMs * 0.8) return null;
+      const mean = recent.reduce((s, r) => s + r.db, 0) / recent.length;
+      const sd = Math.sqrt(recent.reduce((s, r) => s + (r.db - mean) ** 2, 0) / recent.length);
+      return sd < o.steadyStdDb ? mean : null;
+    }
+    // When a turn ends, the level of the pause that ended it is the room's background now.
+    function learnPause(ms) {
+      const tail = recent.filter(r => ms - r.ms <= o.silenceMs);
+      if (tail.length) floor = Math.min(-30, Math.max(floor, tail.reduce((s, r) => s + r.db, 0) / tail.length));
+      recent = [];
+    }
     return {
       get floor() { return floor; },
       get speaking() { return speaking; },
-      reset() { loud = 0; speaking = false; },
+      reset() { loud = 0; speaking = false; voice = null; recent = []; },
       // Used when another detector already heard the user start (interrupting Orion): carry on as if speech started at ms.
-      forceStart(ms) { speaking = true; startedAt = ms; lastLoudAt = ms; loud = 0; if (firstAt === null) firstAt = ms - o.warmupMs; },
+      forceStart(ms) { speaking = true; startedAt = ms; lastLoudAt = ms; loud = 0; voice = null; recent = []; if (firstAt === null) firstAt = ms - o.warmupMs; },
       push(db, ms) {
         if (firstAt === null) firstAt = ms;
         // Calibration: for the first moments after the mic opens, just learn the room's background level.
         if (ms - firstAt < o.warmupMs) { floor = Math.min(-30, Math.max(-90, floor + (db - floor) * 0.3)); return null; }
         if (!speaking) {
-          // Track the noise floor: follow quiet levels quickly, louder levels very slowly.
+          // Track the noise floor: follow quiet levels quickly, louder levels very slowly, and a steady hum fully.
           floor = db < floor ? floor + (db - floor) * 0.3 : floor + (db - floor) * 0.01;
+          recent.push({ ms, db });
+          const hum = steadyLevel(ms);
+          if (hum !== null && hum > floor) floor = hum;
           floor = Math.min(-30, Math.max(-90, floor));
           if (db > floor + o.startMargin && db > o.minLevel) { if (loud++ === 0) loudSince = ms; } else loud = 0;
           // Speech is timed from its first loud moment, so a short word ("undo") isn't cut short by the start check.
-          if (loud >= o.startFrames) { speaking = true; startedAt = loudSince; lastLoudAt = ms; loud = 0; return 'start'; }
+          if (loud >= o.startFrames) { speaking = true; startedAt = loudSince; lastLoudAt = ms; loud = 0; voice = db; recent = recent.filter(r => r.ms >= loudSince); return 'start'; }
           return null;
         }
-        if (db > floor + o.endMargin) lastLoudAt = ms;
-        if (ms - startedAt >= o.maxSpeechMs) { speaking = false; return 'max'; }
+        // How loud this person is speaking: follows their louder moments, ignores the quiet ones.
+        if (voice === null || db > voice - 6) voice = voice === null ? db : voice + (db - voice) * 0.1;
+        recent.push({ ms, db });
+        const noise = steadyNoise(ms);
+        if (noise !== null && noise > floor) floor = Math.min(-30, noise); // the room got louder: remember it for next time
+        const line = Math.max(floor + o.endMargin, voice - o.dropDb);
+        if (db > line && noise === null) lastLoudAt = ms;
+        if (ms - startedAt >= o.maxSpeechMs) { speaking = false; recent = []; return 'max'; } // still talking: nothing to learn
         if (ms - lastLoudAt >= o.silenceMs) {
-          speaking = false;
+          speaking = false; learnPause(ms);
           return lastLoudAt - startedAt >= o.minSpeechMs ? 'end' : 'discard';
         }
         return null;

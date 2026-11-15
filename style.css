@@ -875,3 +875,7 @@ input:not([type=checkbox]):not([type=radio]):not([type=range]),select,textarea{f
   .orion-start-label{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0,0,0,0);white-space:nowrap}
   .orion-start-icon{width:34px;height:34px}
 }
+
+/* Orion: the Done button while it hears you (gold: the one action that matters in that moment). */
+.orion-controls .orion-done{background:var(--accent-fill);color:var(--on-accent)}
+.orion-controls .orion-done:hover{background:var(--accent-hover);color:var(--on-accent)}
