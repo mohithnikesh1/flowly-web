@@ -23,17 +23,23 @@ if (SITE_KEY) {
   script.async = true;
   document.head.append(script);
   let tries = 0;
-  (function renderWhenReady() {
+  const captchaTheme = () => (window.PlannerTheme ? window.PlannerTheme.resolved() : 'auto');
+  window.addEventListener('gp-theme-change', () => {
+    if (widgetId === null || !window.turnstile) return;
+    window.turnstile.remove(widgetId); widgetId = null; captchaToken = null; renderWhenReady();
+  });
+  function renderWhenReady() {
     if (window.turnstile) {
       widgetId = window.turnstile.render('#captcha', {
-        sitekey: SITE_KEY, theme: 'dark',
+        sitekey: SITE_KEY, theme: captchaTheme(),
         callback: (token) => { captchaToken = token; },
         'expired-callback': () => { captchaToken = null; },
         'error-callback': () => { captchaToken = null; },
       });
     } else if (++tries < 100) setTimeout(renderWhenReady, 150);
     else showMessage('The security check could not load. Check your connection or ad blocker, then reload.');
-  })();
+  }
+  renderWhenReady();
 }
 // A token works once, so a fresh one is requested after every attempt.
 function resetCaptcha() {
@@ -71,7 +77,7 @@ async function run(label, action) {
   (action === guest ? guestButton : submitButton).textContent = label;
   showMessage('');
   try { await action(); }
-  catch (error) { showMessage(friendly(error)); }
+  catch (error) { showMessage(friendly(error)); if (action !== guest) byId('email').focus(); }
   finally {
     busy = false;
     buttons.forEach((b, i) => { b.disabled = false; b.textContent = before[i]; });
@@ -85,15 +91,25 @@ function setMode(next) {
   const signup = mode === 'signup';
   byId('tab-login').setAttribute('aria-selected', String(!signup));
   byId('tab-signup').setAttribute('aria-selected', String(signup));
-  byId('auth-title').textContent = signup ? 'Create your account.' : 'Welcome back.';
-  byId('auth-subtitle').textContent = signup ? 'Free. We will send a link to confirm your email.' : 'Log in to your Goal Planner.';
-  submitButton.textContent = signup ? 'Create account' : 'Log in';
+  byId('tab-login').tabIndex = signup ? -1 : 0;
+  byId('tab-signup').tabIndex = signup ? 0 : -1;
+  loginForm.setAttribute('aria-labelledby', signup ? 'tab-signup' : 'tab-login');
+  byId('auth-title').textContent = signup ? 'Create an account' : 'Log in';
+  byId('auth-subtitle').textContent = signup ? 'Free. We’ll send a link to confirm your email.' : 'Welcome back.';
+  submitButton.textContent = signup ? 'Create Account' : 'Log In';
   passwordInput.autocomplete = signup ? 'new-password' : 'current-password';
   passwordInput.minLength = signup ? 8 : 0;
   showMessage('');
 }
 byId('tab-login').addEventListener('click', () => setMode('login'));
 byId('tab-signup').addEventListener('click', () => setMode('signup'));
+// Tabs: arrow keys move between Log In and Create Account.
+document.querySelector('.auth-tabs').addEventListener('keydown', (event) => {
+  if (!['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(event.key)) return;
+  event.preventDefault();
+  const next = event.key === 'Home' ? 'login' : event.key === 'End' ? 'signup' : mode === 'login' ? 'signup' : 'login';
+  setMode(next); byId(next === 'login' ? 'tab-login' : 'tab-signup').focus();
+});
 
 async function login() {
   const { error } = await supabaseClient.auth.signInWithPassword({

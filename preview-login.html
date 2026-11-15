@@ -4,17 +4,22 @@
   <meta http-equiv="Content-Security-Policy" content="connect-src 'none'; form-action 'none'">
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
-  <title>Login motion preview · Goal Planner</title>
+  <title>Login preview · Flowly</title>
+  <script src="theme.js"></script>
   <link rel="stylesheet" href="style.css" />
-  <link rel="icon" type="image/svg+xml" href="favicon.svg" />
-  <meta name="theme-color" content="#111216" />
+  <link rel="icon" type="image/svg+xml" href="favicon.svg"><link rel="alternate icon" type="image/png" href="icons/favicon-32.png">
+  <meta name="theme-color" content="#f7f7f9" media="(prefers-color-scheme: light)" />
+  <meta name="theme-color" content="#161618" media="(prefers-color-scheme: dark)" />
 </head>
-<body class="preview-mode">
-  <main class="auth-screen"><div class="ambient-surface ambient-login" aria-hidden="true"><canvas data-ambient="login"></canvas></div><button type="button" class="ambient-toggle" data-ambient-toggle aria-pressed="true">Ambient effects: On</button>
+<body class="auth-body preview-mode">
+  <main class="auth-screen">
+    <div class="auth-intro">
+      <h1 class="auth-logo"><img class="auth-logo-img logo-light" src="brand/flowly-logo-light.png" alt="Flowly"><img class="auth-logo-img logo-dark" src="brand/flowly-logo-dark.png" alt="Flowly"></h1>
+      <p class="auth-tagline">Plan goals, track habits, and change your schedule by voice with Orion.</p>
+    </div>
     <div class="auth-card">
-      <span class="brand-mark" aria-hidden="true"></span>
-      <h1>Welcome back.</h1>
-      <p class="auth-subtitle">A little more flow. The same focused workspace.</p>
+      <h2>Log in</h2>
+      <p class="auth-subtitle">Sample preview. No account is connected.</p>
 
       <form id="login-form">
         <label for="email">Email</label>
@@ -23,15 +28,14 @@
         <label for="password">Password</label>
         <input type="password" id="password" value="preview-only" disabled />
 
-        <button type="submit">Open sample planner</button>
+        <button type="submit" class="primary">Open Sample Planner</button>
       </form>
 
       <p id="auth-message" class="auth-message" role="status"></p>
     </div>
-    <p class="preview-banner preview-login-banner">Animation preview · no login needed · no account connected</p>
+    <p class="preview-banner">Preview only · no login needed · no account connected</p>
   </main>
 
   <script src="preview-login.js"></script>
-  <script src="planner-motion.js"></script><script src="ambient.js"></script>
 </body>
 </html>

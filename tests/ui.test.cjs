@@ -32,7 +32,8 @@ async function createUI(preview=false,guest=false){
   for(const id of idNames){const e=new Element(id==='editor-form'?'form':id.includes('button')||['new-goal','save-editor','close-editor','cancel-editor'].includes(id)?'button':'div');e.id=id;ids[id]=e;body.append(e);}
   // Reparent form content so FormData sees it.
   for(const id of ['editor-fields','save-editor']){body.children=body.children.filter(e=>e!==ids[id]);ids['editor-form'].append(ids[id]);}
-  const tabs=['today','week','month'].map(view=>{const b=new Element('button');b.dataset.view=view;body.append(b);return b;});
+  // Day/Week/Month buttons live inside #view-tabs (the AI review has its own [data-view] buttons elsewhere).
+  const tabs=['today','week','month'].map(view=>{const b=new Element('button');b.dataset.view=view;ids['view-tabs'].append(b);return b;});
   const nav=new Element('nav');nav.className='main-nav';body.append(nav);
   for(const page of ['today','calendar','goals','progress','settings']){const b=new Element('button');b.dataset.page=page;nav.append(b);}
   const document={body,documentElement:new Element('html'),hidden:false,addEventListener(){},querySelector:s=>body.querySelector(s),getElementById:id=>ids[id]||body.descendants().find(e=>e.id===id),createElement:t=>new Element(t),createTextNode:t=>{const e=new Element('#text');e.textContent=t;return e;},querySelectorAll:s=>body.querySelectorAll(s)};
@@ -77,15 +78,80 @@ test('failed completion preserves pending task, shows error and unlocks controls
 });
 test('timeline groups midnight and late tasks without duplicating occurrences',async()=>{
   const u=await createUI();const current=u.client.tables.task_occurrences.find(o=>o.scheduled_date===u.date);current.scheduled_time='00:30:00';
-  u.client.tables.task_occurrences.push({...current,id:'late',sequence_number:999,scheduled_time:'23:45:00'});await vm.runInContext('refresh()',u.context);
+  u.client.tables.task_occurrences.push({...current,id:'late',sequence_number:999,scheduled_time:'23:45:00'});vm.runInContext("setDayLayout('timeline')",u.context);await vm.runInContext('refresh()',u.context);
   assert.equal(u.ids['day-agenda'].querySelectorAll('.timeline-hour').length,24);
   assert.equal(u.ids['day-agenda'].descendants().filter(n=>n.dataset.occurrence===current.id).length,1);
   assert.equal(u.ids['day-agenda'].descendants().filter(n=>n.dataset.occurrence==='late').length,1);
 });
-test('quick add chooses an active goal then opens its task form',async()=>{
-  const u=await createUI();await u.ids['quick-task'].click();assert.equal(u.ids['editor-title'].textContent,'Add a task');
-  u.document.getElementById('field-goal_id').value='g2';await u.ids['editor-form'].fire('submit');
-  assert.equal(u.ids['editor-title'].textContent,'New task');assert.ok(u.document.getElementById('field-recurrence_type'));
+// New task composer (F7): one sheet. With several active goals it asks which goal (remembered); with one it doesn't ask.
+test('new task with several goals asks which goal and saves to the chosen one',async()=>{
+  const u=await createUI();await u.ids['quick-task'].click();assert.equal(u.ids['editor-title'].textContent,'New task');
+  assert.equal(u.document.getElementById('field-goal_id').value,'g1');assert.ok(u.document.getElementById('field-recurrence_type'));
+  u.document.getElementById('field-title').value='Stretch';u.document.getElementById('field-goal_id').value='g2';await u.ids['editor-form'].fire('submit');
+  const task=u.client.tables.tasks.find(t=>t.title==='Stretch');assert.ok(task);assert.equal(task.goal_id,'g2');assert.equal(u.ids['editor-dialog'].open,false);
+});
+test('new task with one active goal does not ask for a goal',async()=>{
+  const u=await createUI();u.client.tables.goals.find(g=>g.id==='g2').status='paused';await vm.runInContext('refresh()',u.context);
+  await u.ids['quick-task'].click();assert.equal(u.ids['editor-title'].textContent,'New task');assert.equal(u.document.getElementById('field-goal_id'),undefined);
+  u.document.getElementById('field-title').value='Read notes';await u.ids['editor-form'].fire('submit');assert.equal(u.client.tables.tasks.find(t=>t.title==='Read notes').goal_id,'g1');
+});
+test('new task with no active goal starts a new goal instead',async()=>{
+  const u=await createUI();u.client.tables.goals.forEach(g=>{g.status='paused';});await vm.runInContext('refresh()',u.context);
+  await u.ids['quick-task'].click();assert.equal(u.ids['editor-title'].textContent,'New goal');
+});
+test('a failed new task keeps the sheet open with the error and nothing saved',async()=>{
+  const u=await createUI();const before=u.client.tables.tasks.length;await u.ids['quick-task'].click();u.document.getElementById('field-title').value='Will fail';
+  u.client.fail='tasks';await u.ids['editor-form'].fire('submit');
+  assert.equal(u.ids['editor-dialog'].open,true);assert.match(u.ids['editor-error'].textContent,/Simulated database error/);assert.equal(u.client.tables.tasks.length,before);
+});
+test('Add Task still works from a paused goal (only the quick-add picker is limited to active goals)',async()=>{
+  const u=await createUI();u.client.tables.goals.find(g=>g.id==='g1').status='paused';await vm.runInContext('refresh()',u.context);
+  vm.runInContext("taskDialog(goalById('g1'))",u.context);u.document.getElementById('field-title').value='Plan restart';await u.ids['editor-form'].fire('submit');
+  assert.equal(u.client.tables.tasks.find(t=>t.title==='Plan restart')?.goal_id,'g1');
+});
+test('Progress Year counts only what its twelve month bars show',async()=>{
+  const u=await createUI();vm.runInContext("ui.progressRange='year';setPage('progress')",u.context);
+  const bars=u.ids['progress-list'].descendants().filter(n=>n.className==='chart-bar');assert.equal(bars.length,12);
+  const total=bars.reduce((sum,b)=>sum+Number((b.attributes['aria-label'].match(/: (d+) task/)||[])[1]||0),0);
+  const figure=Number(u.ids['progress-list'].descendants().find(n=>n.className==='stat-card').children[0].textContent);
+  assert.equal(total,figure);
+});
+// Overdue: only the last 7 days count; one row on Today; fixes for all of them at once, with Undo.
+// A second daily task with 20 missed days (the first task adds 2 recent ones of its own: 9 recent, 13 older).
+async function backlogUI(){const u=await createUI(),C=require('../planner-core.js');u.client.tables.tasks.push({id:'t9',user_id:u.uid,goal_id:'g1',status:'active',start_date:C.addDays(u.date,40),end_date:null,recurrence_type:'once',scheduled_time:null,title:'Backlog task'});for(let i=1;i<=20;i++)u.client.tables.task_occurrences.push({id:'b'+i,user_id:u.uid,task_id:'t9',scheduled_date:C.addDays(u.date,-i),scheduled_time:null,status:'missed',sequence_number:100+i});await vm.runInContext('refresh()',u.context);return u;}
+test('only the last 7 days count as overdue; older ones are kept but not listed',async()=>{
+  const u=await backlogUI();
+  assert.equal(vm.runInContext('overdueRows().length',u.context),9);
+  assert.equal(vm.runInContext('olderOverdueCount()',u.context),13);
+  assert.equal(u.ids['overdue-panel'].hidden,false);assert.equal(u.ids['overdue-heading'].textContent,'Overdue · 9');
+  assert.match(u.ids['overdue-older'].textContent,/13 older tasks/);
+});
+test('Reschedule All spreads overdue tasks from today, at most 3 a day, and Undo puts them back',async()=>{
+  const u=await backlogUI();const ids=vm.runInContext('overdueRows().map(o=>o.id)',u.context);
+  const before=ids.map(id=>({...u.client.tables.task_occurrences.find(o=>o.id===id)}));
+  await vm.runInContext("bulkOverdue('spread')",u.context);
+  const moved=ids.map(id=>u.client.tables.task_occurrences.find(o=>o.id===id));
+  assert.ok(moved.every(o=>o.scheduled_date>=u.date&&o.status==='pending'));
+  const perDay={};moved.forEach(o=>{perDay[o.scheduled_date]=(perDay[o.scheduled_date]||0)+1;});assert.ok(Object.values(perDay).every(n=>n<=3));
+  assert.equal(vm.runInContext('overdueRows().length',u.context),0);assert.equal(u.ids['overdue-panel'].hidden,true);
+  const undo=u.ids['page-status'].descendants().find(n=>n.tagName==='BUTTON'&&n.textContent==='Undo');assert.ok(undo,'receipt offers Undo');await undo.click();
+  ids.forEach((id,i)=>{const o=u.client.tables.task_occurrences.find(x=>x.id===id);assert.equal(o.scheduled_date,before[i].scheduled_date);});
+  assert.equal(vm.runInContext('overdueRows().length',u.context),9);
+});
+test('Skip All asks first, then skips only the recent overdue tasks',async()=>{
+  const u=await backlogUI();const ids=vm.runInContext('overdueRows().map(o=>o.id)',u.context);
+  const pending=vm.runInContext("bulkOverdue('skip')",u.context);assert.equal(u.ids['confirm-dialog'].open,true);
+  await u.ids['accept-confirm'].click();await pending;
+  assert.ok(ids.every(id=>u.client.tables.task_occurrences.find(o=>o.id===id).status==='skipped'));
+  assert.equal(vm.runInContext('olderOverdueCount()',u.context),13,'older tasks are untouched');
+});
+// Quick reschedule (F5) from a task's menu.
+test('Move to Tomorrow moves only that day and keeps it pending',async()=>{
+  const u=await createUI(),occ=u.client.tables.task_occurrences.find(o=>o.scheduled_date===u.date);
+  const row=u.ids['day-agenda'].descendants().find(n=>n.dataset.occurrence===occ.id);
+  const move=row.descendants().find(n=>n.tagName==='BUTTON'&&n.textContent==='Move to Tomorrow');assert.ok(move,'menu offers Move to Tomorrow');
+  await move.click();const moved=u.client.tables.task_occurrences.find(o=>o.id===occ.id);
+  assert.equal(moved.scheduled_date,require('../planner-core.js').addDays(u.date,1));assert.equal(moved.status,'pending');
 });
 test('canceling styled deletion confirmation leaves data and goal drawer intact',async()=>{
   const u=await createUI();vm.runInContext("openGoal(goalById('g1'))",u.context);

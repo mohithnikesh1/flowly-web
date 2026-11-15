@@ -57,7 +57,7 @@
         const r=selected.getBoundingClientRect(),dx=dateRect.left-r.left;
         if(Math.abs(dx)>1&&Math.abs(dx)<strip.clientWidth)spring(state.node,{x:dx,scale:1},460);
       }dateRect=selected.getBoundingClientRect();}else dateRect=null;
-      for(const [group,state] of indicators){if(!group.isConnected){state.node.remove();indicators.delete(group);}else if(!group.querySelector('[aria-current="page"],.is-selected'))state.node.hidden=true;else state.node.hidden=false;}
+      for(const [group,state] of indicators){if(!group.isConnected){state.node.remove();indicators.delete(group);}else{const cur=group.querySelector('[aria-current="page"],.is-selected');state.node.hidden=!cur||!cur.getClientRects||!cur.getClientRects().length;}}
     });
   }
   function expand(details){

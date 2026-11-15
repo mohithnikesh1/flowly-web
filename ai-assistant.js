@@ -174,6 +174,7 @@
           <p id="ai-draft-count" class="ai-draft-count muted small" aria-live="polite"></p>
           <div id="ai-draft-list"></div>
         </section>
+        <ul id="ai-review-changes" class="ai-review-changes" hidden></ul>
         <div class="ai-review-toolbar">
           <div class="view-tabs" role="group" aria-label="Calendar view">
             <button type="button" data-view="before" aria-pressed="false">Before</button>
@@ -190,8 +191,8 @@
         <p class="muted small">If you apply it, you can undo it from the chat for 24 hours.</p>
         <div class="dialog-actions">
           <button type="button" id="ai-review-cancel" autofocus>Cancel</button>
-          <button type="button" id="ai-review-archive" hidden>Archive instead</button>
-          <button type="button" id="ai-review-apply" class="primary">Apply change</button>
+          <button type="button" id="ai-review-archive" hidden>Archive Instead</button>
+          <button type="button" id="ai-review-apply" class="primary">Apply Change</button>
         </div>
       </div>`;
     document.body.appendChild(dialog);
@@ -372,24 +373,35 @@
     container.replaceChildren(box);
   }
 
+  // One line per moved or skipped day, e.g. "Read chapter 4: Tue 17 → Thu 19".
+  function changeLines(p) {
+    const day = (d) => (d ? new Date(d + 'T00:00:00Z').toLocaleDateString('en-US', { weekday: 'short', day: 'numeric', timeZone: 'UTC' }) : '');
+    if (p.action === 'move_occurrence') return [`${p.target.task_title}: ${day(p.before.scheduled_date)} → ${day(p.after.scheduled_date)}`];
+    if (AiCore.isBulk(p)) return (p.after.items || []).map((i) => `${i.task_title}: ${day(i.before.scheduled_date)} → ${i.after.status === 'skipped' ? 'skipped' : day(i.after.scheduled_date)}`);
+    return [];
+  }
   // Shows one proposal and resolves to { decision: 'apply' | 'cancel', selection } (Escape counts as cancel).
   function showReview(proposal, index, total) {
     if (!reviewDialog) reviewDialog = buildReviewDialog();
     const dialog = reviewDialog;
     const $ = (selector) => dialog.querySelector(selector);
 
-    $('#ai-review-eyebrow').textContent = total > 1 ? `SUGGESTED CHANGE · ${index + 1} OF ${total}` : 'SUGGESTED CHANGE';
+    $('#ai-review-eyebrow').textContent = total > 1 ? `Suggested change ${index + 1} of ${total}` : 'Suggested change';
     $('#ai-review-title').textContent = proposal.summary;
     $('#ai-review-reason').textContent = proposal.reason ? `Why: ${proposal.reason}` : '';
     $('#ai-review-reason').hidden = !proposal.reason;
+    const lines = changeLines(proposal), list = $('#ai-review-changes');
+    list.replaceChildren(...lines.slice(0, 8).map((text) => el('li', '', text)));
+    if (lines.length > 8) list.append(el('li', 'muted', `and ${lines.length - 8} more`));
+    list.hidden = !lines.length;
     const bulk = AiCore.isBulk(proposal);
     const checkin = proposal.action === 'log_checkin';
     const deleting = AiCore.isDelete(proposal);
-    $('#ai-review-apply').textContent = AiCore.isDraft(proposal) ? 'Create selected items' : bulk ? `Apply to ${proposal.after.items.length} tasks` : checkin ? 'Save check-in' : deleting ? 'Delete' : 'Apply change';
+    $('#ai-review-apply').textContent = AiCore.isDraft(proposal) ? 'Create Selected' : bulk ? `Apply to ${proposal.after.items.length} Tasks` : checkin ? 'Save Check-In' : deleting ? 'Delete' : 'Apply Change';
     $('#ai-review-apply').disabled = deleting;
     $('#ai-review-apply').className = deleting ? 'primary destructive' : 'primary';
     $('#ai-review-archive').hidden = !(deleting && proposal.target.kind === 'goal');
-    dialog.querySelector('.ai-review-notice').textContent = AiCore.isDraft(proposal) ? 'Nothing is created until you press “Create selected items”.' : bulk ? 'Nothing changes until you press the Apply button.' : checkin ? 'Nothing is saved until you press “Save check-in”.' : deleting ? 'Nothing is deleted until you tick the box and press Delete.' : 'Nothing changes until you press Apply.';
+    dialog.querySelector('.ai-review-notice').textContent = AiCore.isDraft(proposal) ? 'Nothing is created until you press Create Selected.' : bulk ? 'Nothing changes until you press the Apply button.' : checkin ? 'Nothing is saved until you press “Save check-in”.' : deleting ? 'Nothing is deleted until you tick the box and press Delete.' : 'Nothing changes until you press Apply.';
 
     const snap = plannerSnapshot();
     const calendar = $('#ai-review-calendar');
@@ -447,7 +459,7 @@
         const n = selection.size, all = proposal.after.items.length;
         $('#ai-draft-count').textContent = `${n} of ${all} tasks selected`;
         $('#ai-review-apply').disabled = n === 0;
-        $('#ai-review-apply').textContent = n === all ? `Apply to ${all} tasks` : `Apply to ${n} task${n === 1 ? '' : 's'}`;
+        $('#ai-review-apply').textContent = n === all ? `Apply to ${all} Tasks` : `Apply to ${n} Task${n === 1 ? '' : 's'}`;
         draw();
       };
       selection = buildBulkChecklist(draftBox, proposal, refresh);
@@ -623,27 +635,32 @@
 
   // ---------- chat panel ----------
   function buildUI() {
+    // A labelled toolbar button (it used to be a floating sparkle). Ctrl/⌘ K opens it from anywhere.
     const button = document.createElement('button');
     button.id = 'ai-toggle-button';
     button.type = 'button';
-    button.setAttribute('aria-label', 'Open assistant');
+    button.className = 'ask-button';
     button.setAttribute('aria-expanded', 'false');
-    button.textContent = '✦';
-    document.body.appendChild(button);
+    button.setAttribute('aria-controls', 'ai-panel');
+    button.setAttribute('aria-keyshortcuts', 'Control+K Meta+K');
+    button.title = 'Ask Orion (Ctrl/⌘ K)';
+    button.innerHTML = '<svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 18.5V6.5A2.5 2.5 0 0 1 7.5 4h9A2.5 2.5 0 0 1 19 6.5v7a2.5 2.5 0 0 1-2.5 2.5H9l-4 2.5Z"/></svg><span class="button-text">Ask Orion</span>';
+    const actionsBar = document.querySelector('.topbar .actions');
+    if (actionsBar) actionsBar.prepend(button); else document.body.appendChild(button);
 
     const panel = document.createElement('div');
     panel.id = 'ai-panel';
     panel.setAttribute('role', 'dialog');
-    panel.setAttribute('aria-label', 'Planning assistant');
+    panel.setAttribute('aria-labelledby', 'ai-panel-title');
     panel.hidden = true;
     panel.innerHTML = `
       <div class="ai-panel-header">
-        <h2>Assistant</h2>
-        <button type="button" id="ai-close-button" class="icon-button" aria-label="Close assistant">✕</button>
+        <h2 id="ai-panel-title">Orion</h2>
+        <button type="button" id="ai-close-button" class="icon-button" aria-label="Close Orion"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="m6 6 12 12M6 18 18 6"/></svg></button>
       </div>
-      <div id="ai-messages" role="log" aria-live="polite"></div>
+      <div id="ai-messages" role="log" aria-live="polite"><p class="ai-empty">Ask about your plans, or describe a change, like “Move my run to Friday at 6.”</p></div>
       <form id="ai-form">
-        <textarea id="ai-input" rows="1" placeholder="Ask about your goals…"></textarea>
+        <textarea id="ai-input" rows="1" aria-label="Message Orion" placeholder="Ask a question or describe a change"></textarea>
         <button type="submit" id="ai-send-button">Send</button>
       </form>
       <p id="ai-status" class="muted small"></p>
@@ -655,6 +672,32 @@
 
     button.addEventListener('click', togglePanel);
     panel.querySelector('#ai-close-button').addEventListener('click', togglePanel);
+    // Escape closes the panel; Ctrl/⌘ K opens it (or focuses its input).
+    document.addEventListener('keydown', (event) => {
+      if (event.key === 'Escape' && panelOpen && !document.querySelector('dialog[open]')) { event.preventDefault(); togglePanel(); }
+    });
+    const overlayQuery = typeof matchMedia === 'function' ? matchMedia('(max-width: 1279px)') : null;
+    syncOverlay = () => {
+      const modal = panelOpen && Boolean(overlayQuery && overlayQuery.matches);
+      document.querySelectorAll('.workspace, .sidebar').forEach((el) => { el.inert = modal; });
+    };
+    overlayQuery?.addEventListener?.('change', syncOverlay);
+    // Keep the composer above the iPhone keyboard: the visual viewport shrinks while the keyboard is open.
+    if (window.visualViewport) {
+      const kb = () => {
+        const gap = Math.max(0, window.innerHeight - window.visualViewport.height - window.visualViewport.offsetTop);
+        document.documentElement.style.setProperty('--keyboard', gap + 'px');
+        document.body.classList.toggle('keyboard-open', gap > 80);
+      };
+      window.visualViewport.addEventListener('resize', kb); window.visualViewport.addEventListener('scroll', kb);
+    }
+    document.addEventListener('keydown', (event) => {
+      if ((event.ctrlKey || event.metaKey) && !event.altKey && (event.key === 'k' || event.key === 'K')) {
+        if (document.querySelector('dialog[open]')) return;
+        event.preventDefault();
+        if (!panelOpen) togglePanel(); else document.getElementById('ai-input').focus();
+      }
+    });
     form.addEventListener('submit', handleSubmit);
 
     input.addEventListener('input', () => autoResizeTextarea(input));
@@ -667,15 +710,20 @@
     });
   }
 
+  let syncOverlay = () => {};
   function togglePanel() {
     panelOpen = !panelOpen;
     document.getElementById('ai-panel').hidden = !panelOpen;
+    document.body.classList.toggle('ai-open', panelOpen);
+    syncOverlay();
     document.getElementById('ai-toggle-button').setAttribute('aria-expanded', String(panelOpen));
     if (panelOpen) document.getElementById('ai-input').focus();
+    else document.getElementById('ai-toggle-button').focus();
   }
 
   function addPlainMessage(role, text) {
     const messagesEl = document.getElementById('ai-messages');
+    messagesEl.querySelector('.ai-empty')?.remove();
     const bubble = document.createElement('div');
     bubble.className = `ai-bubble ai-bubble-${role}`;
     bubble.textContent = text;
@@ -686,6 +734,7 @@
 
   function createAssistantBubble() {
     const messagesEl = document.getElementById('ai-messages');
+    messagesEl.querySelector('.ai-empty')?.remove();
     const bubble = document.createElement('div');
     bubble.className = 'ai-bubble ai-bubble-assistant';
     messagesEl.appendChild(bubble);
@@ -830,6 +879,8 @@
   // Sends a message as if typed (options.voice asks for a short spoken-style reply). Returns false if a reply is still in progress.
   window.AiAssistant = {
     get busy() { return sending; },
+    // Opens the chat panel (used by the Today page's "Ask Orion" button).
+    open() { if (!panelOpen) togglePanel(); else document.getElementById('ai-input').focus(); },
     send(text, options = {}) {
       if (sending || !String(text || '').trim()) return false;
       const input = document.getElementById('ai-input');

@@ -3,46 +3,50 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
-  <title>Goal Planner — Log In</title>
+  <title>Log In · Flowly</title>
+  <script src="theme.js"></script>
   <link rel="stylesheet" href="style.css" />
-  <link rel="icon" type="image/svg+xml" href="favicon.svg" />
-  <meta name="theme-color" content="#111216" />
+  <link rel="icon" type="image/svg+xml" href="favicon.svg"><link rel="alternate icon" type="image/png" href="icons/favicon-32.png">
+  <link rel="manifest" href="manifest.webmanifest"><link rel="apple-touch-icon" href="icons/apple-touch-icon.png"><meta name="apple-mobile-web-app-capable" content="yes"><meta name="mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-title" content="Flowly"><meta name="apple-mobile-web-app-status-bar-style" content="default">
+  <meta name="theme-color" content="#f7f7f9" media="(prefers-color-scheme: light)" />
+  <meta name="theme-color" content="#161618" media="(prefers-color-scheme: dark)" />
 </head>
-<body>
-  <main class="auth-screen"><div class="ambient-surface ambient-login" aria-hidden="true"><canvas data-ambient="login"></canvas></div><button type="button" class="ambient-toggle" data-ambient-toggle aria-pressed="true">Ambient effects: On</button>
+<body class="auth-body">
+  <main class="auth-screen">
+    <div class="auth-intro">
+      <h1 class="auth-logo"><img class="auth-logo-img logo-light" src="brand/flowly-logo-light.png" alt="Flowly"><img class="auth-logo-img logo-dark" src="brand/flowly-logo-dark.png" alt="Flowly"></h1>
+      <p class="auth-tagline">Plan goals, track habits, and change your schedule by voice with Orion.</p>
+    </div>
     <div class="auth-card">
-      <span class="brand-mark" aria-hidden="true"></span>
-      <h1 id="auth-title">Welcome back.</h1>
-      <p class="auth-subtitle" id="auth-subtitle">Log in to your Goal Planner.</p>
+      <h2 id="auth-title">Log in</h2>
+      <p class="auth-subtitle" id="auth-subtitle">Welcome back.</p>
 
-      <div class="auth-tabs" role="tablist" aria-label="Log in or create an account">
-        <button type="button" role="tab" id="tab-login" aria-selected="true" aria-controls="login-form">Log in</button>
-        <button type="button" role="tab" id="tab-signup" aria-selected="false" aria-controls="login-form">Create account</button>
+      <div class="auth-tabs segmented" role="tablist" aria-label="Log in or create an account">
+        <button type="button" role="tab" id="tab-login" aria-selected="true" aria-controls="login-form">Log In</button>
+        <button type="button" role="tab" id="tab-signup" aria-selected="false" aria-controls="login-form" tabindex="-1">Create Account</button>
       </div>
 
-      <form id="login-form">
+      <form id="login-form" role="tabpanel" aria-labelledby="tab-login">
         <label for="email">Email</label>
         <input type="email" id="email" required autocomplete="email" />
 
         <label for="password">Password</label>
         <input type="password" id="password" required autocomplete="current-password" />
 
-        <button type="submit" id="auth-submit">Log in</button>
+        <button type="submit" id="auth-submit" class="primary">Log In</button>
       </form>
 
       <div id="captcha" class="captcha-box"></div>
-
-      <div class="auth-or" aria-hidden="true"><span>or</span></div>
-      <button type="button" id="try-guest" class="guest-button">Try it free, no email needed</button>
-      <p class="auth-fineprint">As a guest you get the full planner, 10 spoken turns with Orion and 3 typed assistant messages. Add your email anytime to keep everything you've made.</p>
-
       <p id="auth-message" class="auth-message" role="status"></p>
+
+      <div class="auth-or" aria-hidden="true"></div>
+      <button type="button" id="try-guest" class="plain guest-button">Try Without an Account</button>
+      <p class="auth-fineprint">No email needed. Guests get the full planner, 3 typed assistant messages and 10 voice turns with Orion.</p>
     </div>
   </main>
 
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.118.0/dist/umd/supabase.js" integrity="sha384-TcHRA3zBbn+Lexh5n+Oil4guNPOS3rjNDpGRAN46u/s/mB2IZ50ceC6TYDU2yvgK" crossorigin="anonymous"></script>
   <script src="config.js"></script>
   <script src="auth.js"></script>
-  <script src="planner-motion.js"></script><script src="ambient.js"></script>
 </body>
 </html>

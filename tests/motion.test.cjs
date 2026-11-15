@@ -30,24 +30,4 @@ test('reflow starts at the old visible row position and ends at its new position
   n.getBoundingClientRect=()=>({left:10,top:120,width:800,height:80});u.c.PlannerMotion.reflow(before);
   assert.match(u.animations[0].keyframes[0].transform,/translate\(0px,-100px\)/);assert.match(u.animations[0].keyframes.at(-1).transform,/translate\(0px,0px\) scale\(1\)/);u.animations[0].finish();
 });
-test('unavailable WebGL keeps the static fallback and starts no render loop',()=>{
-  const u=setup({webgl:false});u.load('ambient.js');assert.equal(u.frames.size,0);assert.equal(u.host.classList.contains('ambient-ready'),false);
-  u.toggle.listeners.click();assert.equal(u.host.classList.contains('ambient-off'),true);
-});
-test('ambient render stops when disabled or hidden and resumes when visible',()=>{
-  const u=setup();u.load('ambient.js');u.tick(100);assert.equal(u.draws,1);u.toggle.listeners.click();assert.equal(u.frames.size,0);
-  u.toggle.listeners.click();assert.equal(u.frames.size,1);u.document.hidden=true;u.events.visibilitychange();assert.equal(u.frames.size,0);
-  u.document.hidden=false;u.events.visibilitychange();assert.equal(u.frames.size,1);
-});
-test('OS reduced motion prevents ambient drawing',()=>{
-  const u=setup({reduced:true});u.load('ambient.js');assert.equal(u.frames.size,0);assert.equal(u.host.classList.contains('ambient-off'),true);
-});
-test('local reduce checkbox stops ambient even when storage is unavailable',()=>{
-  const u=setup();u.c.localStorage={getItem(){throw Error('blocked');},setItem(){throw Error('blocked');}};u.load('ambient.js');
-  u.reduce.checked=true;u.events['planner-motion-change']();assert.equal(u.frames.size,0);assert.equal(u.host.classList.contains('ambient-off'),true);
-  u.reduce.checked=false;u.events['planner-motion-change']();assert.equal(u.frames.size,1);
-});
-test('context loss stops ambient and context restoration resumes it',()=>{
-  const u=setup();u.load('ambient.js');u.canvas.listeners.webglcontextlost({preventDefault(){}});assert.equal(u.frames.size,0);assert.equal(u.host.classList.contains('ambient-ready'),false);
-  u.canvas.listeners.webglcontextrestored();assert.equal(u.frames.size,1);assert.equal(u.host.classList.contains('ambient-ready'),true);
-});
+// The ambient light effect was removed in the redesign (it was decorative and read as AI-made), so its lifecycle tests went with it.

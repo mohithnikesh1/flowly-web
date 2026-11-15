@@ -3,8 +3,8 @@
    Lives in a slim voice strip in the top bar; only Orion's words are shown, as a caption under it.
    Off unless switched on for this device: open the app with ?voice=1 (remembered), or ?voice=0 to switch it off.
    Hearing: short clips go to the ai-transcribe Edge Function. Thinking: the existing assistant (ai-chat) in voice mode.
-   Small changes asked for by voice apply straight away (with Undo, and "undo" by voice); bulk changes, new plans and
-   deletions still open the review popup. Speaking: the Kokoro voice model running in this browser (free); the browser's
+   Changes asked for by voice apply straight away, one per turn (with Undo, and "undo" by voice): moves, check-ins, new
+   plans, additions and bulk changes. Deletions, and changes where the day had to be guessed, open the review popup. Speaking: the Kokoro voice model running in this browser (free); the browser's
    built-in voice is the backup. Nothing is recorded or stored. */
 (function () {
   'use strict';
@@ -32,7 +32,8 @@
     const p = document.createElement('p'); p.className = 'muted'; p.textContent = 'Orion, the voice assistant, is turned off on this device.';
     const b = document.createElement('button'); b.type = 'button'; b.textContent = 'Turn on Orion';
     b.addEventListener('click', () => { try { localStorage.removeItem(FLAG); } catch { /* storage blocked */ } location.reload(); });
-    box.append(document.createElement('hr'), h, p, b);
+    const body = document.createElement('div'); body.className = 'group-body'; body.append(p, b);
+    box.append(h, body);
     card.append(box);
   }
   const topbar = document.querySelector('.topbar');
@@ -70,10 +71,12 @@
   const name = el('span', 'orion-name', 'ORION');
   const canvas = el('canvas', 'orion-wave'); canvas.setAttribute('aria-hidden', 'true');
   const stateText = el('span', 'orion-state', LABELS.off); stateText.setAttribute('role', 'status');
-  const startBtn = el('button', 'orion-start', 'Start'); startBtn.type = 'button';
+  const startBtn = el('button', 'orion-start'); startBtn.type = 'button';
+  // A gold badge with three voice bars (Flowly's rounded square), then the label. Fixed markup, no user content.
+  startBtn.innerHTML = '<span class="orion-start-icon" aria-hidden="true"><i></i><i></i><i></i></span><span class="orion-start-label">Talk to Orion</span>';
   startBtn.title = 'Start Orion. It uses your microphone; audio is turned into text and never stored.';
   const controls = el('div', 'orion-controls');
-  const micBtn = iconButton('mic', 'Mute microphone'), stopBtn = iconButton('stop', 'Stop talking'), endBtn = iconButton('end', 'End voice mode');
+  const micBtn = iconButton('mic', 'Mute'), stopBtn = iconButton('stop', 'Stop reply'), endBtn = iconButton('end', 'End voice session');
   micBtn.setAttribute('aria-pressed', 'false');
   controls.append(micBtn, stopBtn, endBtn); controls.hidden = true; stopBtn.hidden = true;
   const naturalBtn = el('button', 'orion-natural', 'Natural voice'); naturalBtn.type = 'button';
@@ -83,7 +86,42 @@
   const caption = el('div', 'orion-caption'); const captionText = el('p'); caption.append(captionText);
   caption.setAttribute('aria-live', 'polite');
   root.append(strip, caption);
-  topbar.insertBefore(root, topbar.querySelector('.actions'));
+  const goHome = () => topbar.insertBefore(root, topbar.querySelector('.actions'));
+  goHome();
+  // Native modal dialogs make everything outside them inert, and the phone chat sheet covers the toolbar, so the voice
+  // controls follow the top-most open surface (so the microphone can always be muted or ended).
+  // Open modals in the order they were opened (document order is not stacking order: Edit opens over Goal details).
+  const modalStack = [];
+  function dockTarget(dialog) {
+    const header = dialog.querySelector(':scope > header, :scope > form > header');
+    if (header) return header;
+    // Headerless dialogs (confirmations) get a small dock row at the top.
+    let slot = dialog.querySelector(':scope > .orion-dock');
+    if (!slot) { slot = document.createElement('div'); slot.className = 'orion-dock'; dialog.prepend(slot); }
+    return slot;
+  }
+  function dock() {
+    const open = Array.from(document.querySelectorAll('dialog[open]'));
+    for (let i = modalStack.length - 1; i >= 0; i--) if (!open.includes(modalStack[i])) modalStack.splice(i, 1);
+    open.forEach((d) => { if (!modalStack.includes(d)) modalStack.push(d); });
+    const top = modalStack[modalStack.length - 1];
+    const panel = document.getElementById('ai-panel');
+    const coversToolbar = typeof matchMedia === 'function' && matchMedia('(max-width: 1279px)').matches;
+    let target = null;
+    if (top) target = dockTarget(top);
+    else if (panel && !panel.hidden && coversToolbar) target = panel.querySelector('.ai-panel-header');
+    const focused = root.contains(document.activeElement) ? document.activeElement : null;
+    if (target) {
+      if (root.parentElement !== target) {
+        const close = target.querySelector(':scope > button.icon-button');
+        if (close) target.insertBefore(root, close); else target.append(root);
+      }
+    } else if (root.parentElement !== topbar) goHome();
+    root.classList.toggle('is-docked', Boolean(target));
+    if (focused && document.activeElement !== focused) focused.focus();
+  }
+  new MutationObserver(dock).observe(document.body, { attributes: true, attributeFilter: ['open', 'hidden'], subtree: true });
+  if (typeof matchMedia === 'function') matchMedia('(max-width: 1279px)').addEventListener?.('change', dock);
 
   function setState(state, text) {
     S.state = state;
@@ -138,7 +176,7 @@
         : S.tts.evicted ? 'Natural voice: your browser cleared it to save space. Download it again to use it.'
         : 'Natural voice: not downloaded.';
       naturalSettingsBtn.hidden = st === 'loading' || st === 'ready';
-      naturalSettingsBtn.textContent = st === 'failed' ? 'Try again' : S.tts.evicted ? 'Download again' : 'Download natural voice';
+      naturalSettingsBtn.textContent = st === 'failed' ? 'Try again' : S.tts.evicted ? 'Download again' : 'Download Natural Voice';
     }
   }
   naturalBtn.addEventListener('click', (e) => { e.stopPropagation(); enableNatural(); });
@@ -548,13 +586,15 @@
     VOICES.forEach(([id, text]) => { const o = el('option', '', text); o.value = id; voiceSelect.append(o); });
     voiceSelect.value = VOICES.some(v => v[0] === S.tts.voice) ? S.tts.voice : 'bm_george';
     label.htmlFor = 'orion-voice';
-    const off = el('button', 'text-button', 'Turn off voice mode on this device'); off.type = 'button';
+    const off = el('button', 'text-button', 'Turn Off Voice on This Device'); off.type = 'button';
     const naturalRow = el('div', 'orion-natural-row');
     naturalStatus = el('p', 'muted small');
-    naturalSettingsBtn = el('button', 'primary', 'Download natural voice'); naturalSettingsBtn.type = 'button';
+    naturalSettingsBtn = el('button', 'primary', 'Download Natural Voice'); naturalSettingsBtn.type = 'button';
     naturalSettingsBtn.addEventListener('click', enableNatural);
     naturalRow.append(naturalStatus, naturalSettingsBtn);
-    box.append(el('hr'), el('h2', '', 'Voice assistant'),
+    const voiceBody = el('div', 'group-body');
+    box.append(el('h2', '', 'Voice Assistant'), voiceBody);
+    voiceBody.append(
       el('p', 'muted', "Orion's natural voice sounds much better. It is a one-time download (about 90-300 MB) and then runs on this device. Until then Orion uses your device's built-in voice, or shows replies as text if your device has none. Your microphone audio is turned into text and never stored."),
       naturalRow, label, voiceSelect, off);
     settingsCard.append(box);
@@ -588,7 +628,7 @@
   const reducedMotion = () => document.documentElement.classList.contains('reduce-motion') || (typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches);
   const BARS = 24;
   // Same colours as the strip's glow in style.css.
-  const TONES = { listening: '184,166,250', speaking: '184,166,250', hearing: '127,216,255', thinking: '200,185,255', starting: '200,185,255', muted: '140,140,160', off: '140,140,160', error: '242,164,174', review: '227,189,134' };
+  const TONES = { listening: '201,152,20', speaking: '201,152,20', hearing: '201,152,20', thinking: '110,110,115', starting: '110,110,115', muted: '142,142,147', off: '142,142,147', error: '215,0,21', review: '201,52,0' };
   const bars = new Float32Array(BARS);
   let level = 0;
 

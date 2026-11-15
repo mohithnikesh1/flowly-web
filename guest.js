@@ -17,11 +17,13 @@
 
   // A small dialog with one field. onSubmit(value, setMessage) resolves to true when done (the dialog then stays open to show
   // the final message, with the main button removed).
-  function fieldDialog({ eyebrow, title, copy, label, type, autocomplete, submitLabel, onSubmit }) {
+  function fieldDialog({ title, copy, label, type, autocomplete, submitLabel, onSubmit }) {
     const dialog = make('dialog', 'small-dialog');
     const form = make('form');
-    const header = make('header');
-    header.append(make('p', 'eyebrow', eyebrow), make('h2', '', title));
+    const header = make('header', 'dialog-header');
+    const heading = make('h2', '', title); heading.id = 'guest-dialog-title-' + type;
+    header.append(heading);
+    dialog.setAttribute('aria-labelledby', heading.id);
     const field = make('div', 'field');
     const input = make('input');
     input.type = type; input.required = true; input.autocomplete = autocomplete; input.id = 'guest-field-' + type;
@@ -64,9 +66,9 @@
   function openSaveProgress() {
     if (!user?.is_anonymous || document.querySelector('dialog.small-dialog[open]')) return;
     fieldDialog({
-      eyebrow: 'SAVE YOUR PROGRESS', title: 'Keep your planner',
+      title: 'Keep your planner',
       copy: "Add your email to keep everything you've made and use it on any device. We'll send a link to confirm it, then you'll choose a password.",
-      label: 'Email', type: 'email', autocomplete: 'email', submitLabel: 'Send link',
+      label: 'Email', type: 'email', autocomplete: 'email', submitLabel: 'Send Link',
       onSubmit: async (email, say) => {
         const { error } = await client.auth.updateUser({ email }, { emailRedirectTo: UPGRADED_URL });
         if (error) {
@@ -84,10 +86,10 @@
   // Step 2 (and Settings): choose a password.
   function openPassword(afterUpgrade) {
     fieldDialog({
-      eyebrow: afterUpgrade ? 'ACCOUNT CONFIRMED' : 'ACCOUNT', title: afterUpgrade ? 'Choose a password' : 'Change password',
+      title: afterUpgrade ? 'Choose a password' : 'Change password',
       copy: afterUpgrade ? `Your email is confirmed and your planner is saved to ${user?.email || 'your account'}. Choose a password to log in next time.`
         : 'Choose a new password (at least 8 characters).',
-      label: 'New password', type: 'password', autocomplete: 'new-password', submitLabel: 'Save password',
+      label: 'New password', type: 'password', autocomplete: 'new-password', submitLabel: 'Save Password',
       onSubmit: async (password, say) => {
         if (password.length < 8) throw new Error('Use at least 8 characters.');
         const { error } = await client.auth.updateUser({ password });
@@ -103,8 +105,8 @@
     const banner = make('div', 'guest-banner');
     banner.id = 'guest-banner';
     banner.setAttribute('role', 'note');
-    const text = make('p', '', "You're trying Goal Planner as a guest. Add your email to keep your planner and use it anywhere.");
-    const button = make('button', 'primary', 'Save my progress');
+    const text = make('p', '', "You're using a guest account. Add an email to keep your plans.");
+    const button = make('button', 'plain', 'Save Progress');
     button.type = 'button';
     button.addEventListener('click', openSaveProgress);
     banner.append(text, button);
@@ -117,10 +119,11 @@
     if (!logout || byId('account-extra')) return;
     const extra = make('div', 'actions');
     extra.id = 'account-extra';
-    const button = make('button', user.is_anonymous ? 'primary' : '', user.is_anonymous ? 'Save my progress' : 'Change password');
+    const button = make('button', 'plain', user.is_anonymous ? 'Save Progress' : 'Change Password');
     button.type = 'button';
     button.addEventListener('click', () => (user.is_anonymous ? openSaveProgress() : openPassword(false)));
-    logout.before(extra);
+    (logout.closest('.settings-row') || logout).before(extra);
+    extra.classList.add('settings-row');
     extra.append(button);
     // A guest who logs out can't get back in: warn first.
     if (user.is_anonymous) {
@@ -128,7 +131,7 @@
       logout.onclick = async (event) => {
         const ok = await confirmChoice('Leave guest mode?',
           "You're using a guest account. If you log out now, this planner can't be recovered. Save your progress first to keep it.",
-          'Log out anyway', true);
+          'Log Out Anyway', true);
         if (ok && original) original.call(logout, event);
       };
     }
