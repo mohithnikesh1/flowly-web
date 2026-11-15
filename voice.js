@@ -120,8 +120,14 @@
     root.classList.toggle('is-docked', Boolean(target));
     if (focused && document.activeElement !== focused) focused.focus();
   }
-  new MutationObserver(dock).observe(document.body, { attributes: true, attributeFilter: ['open', 'hidden'], subtree: true });
-  if (typeof matchMedia === 'function') matchMedia('(max-width: 1279px)').addEventListener?.('change', dock);
+  let docking = true;
+  const dockObserver = new MutationObserver(() => { if (docking) dock(); });
+  dockObserver.observe(document.body, { attributes: true, attributeFilter: ['open', 'hidden'], subtree: true });
+  const dockQuery = typeof matchMedia === 'function' ? matchMedia('(max-width: 1279px)') : null;
+  const onDockQuery = () => { if (docking) dock(); };
+  dockQuery?.addEventListener?.('change', onDockQuery);
+  // Turning voice off on this device stops the docking for good (Orion must not come back).
+  const stopDocking = () => { docking = false; dockObserver.disconnect(); dockQuery?.removeEventListener?.('change', onDockQuery); };
 
   function setState(state, text) {
     S.state = state;
@@ -252,7 +258,7 @@
     while (S.tts.state === 'loading' && performance.now() - t0 < 4000) await new Promise(r => setTimeout(r, 100));
     let tip = '';
     if (S.tts.state !== 'ready' && S.tts.state !== 'loading' && !stored(TIP_SHOWN, '')) {
-      tip = ' Tip: tap Natural voice at the top for a much better voice. It is a one-time download.';
+      tip = ' Tip: for a much more natural voice, open your profile, then Voice Assistant, and download it. It is a one-time download.';
       try { localStorage.setItem(TIP_SHOWN, '1'); } catch { /* storage blocked */ }
     }
     if (S.active) say(V.greeting(greetingInfo()) + tip, 'listen');
@@ -468,7 +474,7 @@
     if (!S.textReply.endsWith(line)) S.textReply = (S.textReply ? S.textReply + ' ' : '') + line; // not twice if already added
     if (!S.textNoted) {
       S.textNoted = true; note('no on-device browser voice: replies are shown as text');
-      S.textReply = "(This device can't speak Orion's replies, so they're shown here. Try Natural voice for speech.) " + S.textReply;
+      S.textReply = "(This device can't speak Orion's replies, so they're shown here. For speech, download the natural voice in your profile, under Voice Assistant.) " + S.textReply;
     }
     markFirstAudio('text');
     showCaption(S.textReply, Math.max(8000, S.textReply.length * 70));
@@ -606,7 +612,7 @@
     off.addEventListener('click', () => {
       try { localStorage.setItem(FLAG, 'off'); } catch { /* storage blocked */ }
       if (S.active) end();
-      stopLoop(); root.remove(); box.remove();
+      stopDocking(); stopLoop(); root.remove(); box.remove();
     });
   }
 

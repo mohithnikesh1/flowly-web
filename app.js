@@ -81,13 +81,16 @@ function renderPage(){
   document.querySelectorAll('[data-page]').forEach(b=>{if(b.dataset.page===navPage)b.setAttribute('aria-current','page');else b.removeAttribute('aria-current');});
   const name=ui.page==='history'?'Assistant Changes':ui.page==='overdue'?'Overdue':ui.page.charAt(0).toUpperCase()+ui.page.slice(1);$('page-name').textContent=name;document.title=name+' · Flowly';if(typeof PlannerMotion!=='undefined')PlannerMotion.highlights();
 }
-function setPage(page){
-  if(ui.busy||!initialized)return;
-  // The full list of assistant changes has its own address, so Back and refresh work.
-  if(typeof location!=='undefined'&&typeof history!=='undefined'&&history.pushState){const want=page==='history'?'#assistant-changes':page==='overdue'?'#overdue':'';if((location.hash||'')!==want){if(want)history.pushState(null,'',want);else history.replaceState(null,'',location.pathname+location.search);}}
+const PAGE_HASH={history:'#assistant-changes',overdue:'#overdue'};
+function setPage(page,{fromHash=false}={}){
+  if(!initialized)return;
+  if(ui.busy){pendingRoute=true;return;}
+  // Pages with their own address (Assistant Changes, Overdue): Back, Forward and refresh work.
+  if(!fromHash&&typeof location!=='undefined'&&typeof history!=='undefined'&&history.pushState){const want=PAGE_HASH[page]||'';if((location.hash||'')!==want){if(want)history.pushState({flowly:page},'',want);else history.replaceState(null,'',location.pathname+location.search);}}
   if(page==='settings'&&!wideSettings())ui.settingsSection=null;
   ui.page=page;
   if(page==='today'){ui.view='today';ui.date=today();ui.selected=ui.date;}
+  if(PAGE_HASH[page]&&typeof setTimeout==='function')setTimeout(()=>{const h=$(page==='history'?'history-heading':'overdue-page-heading');if(h&&h.focus){h.tabIndex=-1;h.focus();}},0);
   if(page==='calendar'&&ui.view==='today')ui.view='week';
   render();enter(visiblePage());
 }
@@ -106,8 +109,10 @@ function taskVisible(occ) {
 function orderedOccurrences(date) {
   return db.data.task_occurrences.filter(o => o.scheduled_date === date && taskVisible(o)).sort((a,b) => (a.scheduled_time || '').localeCompare(b.scheduled_time || '') || taskById(a.task_id).title.localeCompare(taskById(b.task_id).title));
 }
+let pendingRoute=false;
 function setBusy(value) {
   ui.busy = value;
+  if(!value&&pendingRoute&&typeof setTimeout==='function'){pendingRoute=false;setTimeout(()=>routeFromHash(),0);}
   $('planner').inert = value;
   $('refresh-button').disabled = value;
   $('logout-button').disabled = value;
@@ -286,23 +291,64 @@ function spreadPlan(rows){
   const load=new Map(),plan=[];let last=today();
   [...rows].sort((a,b)=>a.scheduled_date.localeCompare(b.scheduled_date)||(a.scheduled_time||'').localeCompare(b.scheduled_time||'')).forEach(o=>{
     const gid=taskById(o.task_id).goal_id;
-    for(let i=0;i<=60;i++){const d=C.addDays(today(),i);if(C.pausedOn(d,periodRows(gid),db.timezone))continue;if((load.get(d)||0)<3){load.set(d,(load.get(d)||0)+1);plan.push({id:o.id,changes:{scheduled_date:d,status:'pending',completed_at:null}});if(d>last)last=d;break;}}
+    for(let i=0;i<=60;i++){const d=C.addDays(today(),i);if(C.pausedOn(d,periodRows(gid),db.timezone))continue;if((load.get(d)||0)<3){load.set(d,(load.get(d)||0)+1);plan.push({o,changes:{scheduled_date:d,status:'pending',completed_at:null}});if(d>last)last=d;break;}}
   });
   plan.days=C.daysBetween(today(),last)+1;return plan;
 }
+// Writes one occurrence only if it still looks the way it did when the plan was made (so a change made meanwhile, for example
+// on another device, is never overwritten). Returns 'ok', 'conflict' (it changed; skipped) or throws on a real error.
+async function guardedUpdate(id,expect,changes){
+  let q=db.client.from('task_occurrences').update(changes).eq('id',id).eq('user_id',db.user.id).eq('status',expect.status).eq('scheduled_date',expect.scheduled_date);
+  const {data,error}=await q.select();
+  if(error)throw new Error(error.message||'Could not save.');
+  return data&&data.length?'ok':'conflict';
+}
 async function bulkOverdue(kind){
-  const rows=overdueRows();if(!rows.length||ui.busy)return;
+  if(ui.busy||!initialized)return;
+  // Start from fresh data, so pauses and changes made elsewhere are taken into account.
+  setBusy(true);status('Checking your overdue tasks…');
+  try{await refresh();}catch(e){setBusy(false);status(e.message,true);return;}
+  setBusy(false);status('');
+  const rows=overdueRows();if(!rows.length)return;
   let plan;
   if(kind==='skip'){
     if(!await confirmChoice(`Skip ${plural(rows.length,'overdue task')}?`,'They’re marked as skipped and leave the Overdue list. Your future schedule doesn’t change, and you can undo this right after.','Skip All'))return;
-    plan=rows.map(o=>({id:o.id,changes:{status:'skipped',completed_at:null}}));
-  }else if(kind==='today'){const d=today();plan=rows.filter(o=>!C.pausedOn(d,periodRows(taskById(o.task_id).goal_id),db.timezone)).map(o=>({id:o.id,changes:{scheduled_date:d,status:'pending',completed_at:null}}));}
+    plan=rows.map(o=>({o,changes:{status:'skipped',completed_at:null}}));
+  }else if(kind==='today'){const d=today();plan=rows.filter(o=>!C.pausedOn(d,periodRows(taskById(o.task_id).goal_id),db.timezone)).map(o=>({o,changes:{scheduled_date:d,status:'pending',completed_at:null}}));}
   else plan=spreadPlan(rows);
   if(!plan.length){status('Those tasks can’t be moved right now because their goals are paused.',true);return;}
-  const before=rows.filter(o=>plan.some(p=>p.id===o.id)).map(o=>({id:o.id,scheduled_date:o.scheduled_date,scheduled_time:o.scheduled_time??null,status:o.status,completed_at:o.completed_at??null}));
-  const label=kind==='skip'?`Skipped ${plural(plan.length,'task')}.`:kind==='today'?`Moved ${plural(plan.length,'task')} to today.`:plan.days>1?`Rescheduled ${plural(plan.length,'task')} over the next ${plan.days} days.`:`Rescheduled ${plural(plan.length,'task')} to today.`;
-  const ok=await change(async()=>{for(const p of plan)await db.update('task_occurrences',p.id,p.changes);},label);
-  if(ok)status(label,false,{label:'Undo',run:()=>change(async()=>{for(const b of before)await db.update('task_occurrences',b.id,{scheduled_date:b.scheduled_date,scheduled_time:b.scheduled_time,status:b.status,completed_at:b.completed_at});},'Undone.')});
+  const left=rows.length-plan.length;
+  // Apply one by one; remember exactly what was changed so Undo can put back just those.
+  const applied=[];let conflicts=0,failure=null;
+  setBusy(true);status('Saving…');
+  try{
+    for(const p of plan){
+      const r=await guardedUpdate(p.o.id,p.o,p.changes);
+      if(r==='ok')applied.push({id:p.o.id,before:{scheduled_date:p.o.scheduled_date,status:p.o.status,completed_at:p.o.completed_at??null},after:p.changes});
+      else conflicts++;
+    }
+  }catch(e){failure=e;}
+  try{await refresh();}catch(e){failure=failure||e;}
+  setBusy(false);
+  const verb=kind==='skip'?'Skipped':kind==='today'?'Moved':'Rescheduled';
+  const where=kind==='today'?' to today':kind==='spread'&&plan.days>1?` over the next ${plan.days} days`:kind==='spread'?' to today':'';
+  const notes=[];
+  if(conflicts)notes.push(`${plural(conflicts,'task')} changed elsewhere and ${conflicts===1?'was':'were'} left as ${conflicts===1?'it was':'they were'}`);
+  if(left)notes.push(kind==='spread'?`${left} couldn’t be placed in the next 60 days`:`${left} on paused goals ${left===1?'was':'were'} left`);
+  const undo=applied.length?{label:'Undo',run:()=>undoBulk(applied)}:null;
+  if(failure){status(`${verb} ${applied.length} of ${plan.length} before an error: ${failure.message}${applied.length?' Undo puts those back.':''}`,true,undo);return;}
+  status(`${verb} ${plural(applied.length,'task')}${where}.${notes.length?' '+notes.join('; ')+'.':''}`,false,undo);
+}
+// Undo restores only rows still in the state this operation left them in.
+async function undoBulk(applied){
+  if(ui.busy)return;
+  let restored=0,changed=0,failure=null;
+  setBusy(true);status('Undoing…');
+  try{for(const a of applied){const r=await guardedUpdate(a.id,{status:a.after.status,scheduled_date:a.after.scheduled_date||a.before.scheduled_date},a.before);if(r==='ok')restored++;else changed++;}}catch(e){failure=e;}
+  try{await refresh();}catch(e){failure=failure||e;}
+  setBusy(false);
+  if(failure){status(`Undid ${restored} of ${applied.length} before an error: ${failure.message}`,true);return;}
+  status(`Undone: ${plural(restored,'task')} put back.${changed?` ${plural(changed,'task')} had changed since and ${changed===1?'was':'were'} left as ${changed===1?'it is':'they are'}.`:''}`);
 }
 function goalSubtitle(g){
   if(g.goal_type==='avoidance'){const s=C.scoreDays(checkinDays(g));return `Consistency ${s.score}/100`+(g.status!=='active'?' · '+names[g.status]:'');}
@@ -639,7 +685,7 @@ $('editor-form').addEventListener('submit',async event=>{
 $('close-editor').onclick=closeEditor;$('cancel-editor').onclick=closeEditor;$('editor-dialog').addEventListener('cancel',e=>{e.preventDefault();if(!dialogBusy)closeEditor();});
 $('new-goal').onclick=()=>goalDialog();$('goal-filter').onchange=e=>{ui.filter=e.target.value;const before=typeof PlannerMotion!=='undefined'?PlannerMotion.capture():null;renderGoals();if(before)PlannerMotion.reflow(before);};
 $('more-overdue').onclick=()=>{ui.overdue+=15;renderOverdue();};
-$('overdue-review').onclick=()=>setPage('overdue');$('overdue-back').onclick=()=>setPage('today');
+$('overdue-review').onclick=()=>setPage('overdue');$('overdue-back').onclick=()=>leaveHashPage(()=>setPage('today'));
 $('overdue-reschedule').onclick=()=>bulkOverdue('spread');$('overdue-reschedule-all').onclick=()=>bulkOverdue('spread');$('overdue-today-all').onclick=()=>bulkOverdue('today');$('overdue-skip-all').onclick=()=>bulkOverdue('skip');
 $('refresh-button').onclick=()=>initialized?navigate(()=>{}):start();
 $('view-tabs').querySelectorAll('[data-view]').forEach(b=>b.onclick=()=>navigate(()=>{ui.view=b.dataset.view;ui.page=ui.view==='today'?'today':'calendar';ui.selected=ui.date;}));
@@ -655,7 +701,7 @@ $('logout-button').onclick=async()=>{try{const {error}=await client.auth.signOut
 client.auth.onAuthStateChange(event=>{if(event==='SIGNED_OUT'){$('planner').hidden=true;location.replace(LOGIN_PAGE);}});
 async function start(){
   if(ui.busy)return;setBusy(true);$('startup-error').hidden=true;status('Opening your planner…');
-  try{if(!await db.initialize()){location.replace(LOGIN_PAGE);return;}ui.date=ui.date||today();ui.selected=ui.selected||ui.date;const email=db.user.email||'',isGuest=Boolean(db.user.is_anonymous);$('welcome-message').textContent=isGuest?'Guest':email;$('settings-email').textContent=isGuest?'Guest account: not saved to an email yet.':email;$('settings-timezone').textContent=db.timezone;const displayName=db.user.user_metadata?.full_name||(isGuest?'Guest':email.split('@')[0])||'You';$('account-name').textContent=displayName;$('user-initial').textContent=displayName.slice(0,1).toUpperCase();if(typeof mobileAvatar!=='undefined')mobileAvatar.textContent=displayName.slice(0,1).toUpperCase();$('profile-button')?.setAttribute('aria-label',`Profile and settings: ${displayName}`);await refresh();$('planner').hidden=false;initialized=true;lastDay=today();status('');if(typeof window!=='undefined'&&typeof CustomEvent==='function')window.dispatchEvent(new CustomEvent('planner-ready',{detail:{user:db.user}}));if(typeof location!=='undefined'&&location.hash==='#assistant-changes'&&document.getElementById('history-full'))setTimeout(()=>setPage('history'),0);if(typeof location!=='undefined'&&location.hash==='#overdue')setTimeout(()=>setPage('overdue'),0);}
+  try{if(!await db.initialize()){location.replace(LOGIN_PAGE);return;}ui.date=ui.date||today();ui.selected=ui.selected||ui.date;const email=db.user.email||'',isGuest=Boolean(db.user.is_anonymous);$('welcome-message').textContent=isGuest?'Guest':email;$('settings-email').textContent=isGuest?'Guest account: not saved to an email yet.':email;$('settings-timezone').textContent=db.timezone;const displayName=db.user.user_metadata?.full_name||(isGuest?'Guest':email.split('@')[0])||'You';$('account-name').textContent=displayName;$('user-initial').textContent=displayName.slice(0,1).toUpperCase();if(typeof mobileAvatar!=='undefined')mobileAvatar.textContent=displayName.slice(0,1).toUpperCase();$('profile-button')?.setAttribute('aria-label',`Profile and settings: ${displayName}`);await refresh();$('planner').hidden=false;initialized=true;lastDay=today();status('');if(typeof window!=='undefined'&&typeof CustomEvent==='function')window.dispatchEvent(new CustomEvent('planner-ready',{detail:{user:db.user}}));if(typeof location!=='undefined'&&location.hash&&typeof setTimeout==='function')setTimeout(()=>routeFromHash(),0);}
   catch(e){$('startup-message').textContent=e.message;$('startup-error').hidden=false;$('planner').hidden=true;status('Could not open the planner.',true);}
   finally{setBusy(false);}
 }
@@ -671,9 +717,14 @@ const mobileSettings=button('',()=>setPage('settings'));mobileSettings.dataset.p
 hydrateIcons();
 function renderThemeChoice(){if(typeof window==='undefined'||!window.PlannerTheme)return;segmented($('theme-choice'),'data-theme-choice',window.PlannerTheme.get(),choice=>{window.PlannerTheme.set(choice);renderThemeChoice();renderSettings();});}
 // Back from Assistant Changes returns to the Recent Assistant Changes section of Settings.
-function backToHistorySection(){setPage('settings');ui.settingsSection='history';renderSettings();document.querySelector('.show-all-button')?.focus();}
-$('history-back').onclick=backToHistorySection;
-if(typeof window!=='undefined'&&window.addEventListener)window.addEventListener('hashchange',()=>{if(!initialized)return;if(location.hash==='#assistant-changes'&&ui.page!=='history')setPage('history');else if(location.hash!=='#assistant-changes'&&ui.page==='history')backToHistorySection();else if(location.hash==='#overdue'&&ui.page!=='overdue')setPage('overdue');else if(location.hash!=='#overdue'&&ui.page==='overdue')setPage('today');});
+function backToHistorySection(fromHash=false){setPage('settings',{fromHash});ui.settingsSection='history';renderSettings();document.querySelector('.show-all-button')?.focus();}
+// In-app back links use the browser's Back when we added the entry, so Forward still works afterwards.
+function leaveHashPage(fallback){if(typeof history!=='undefined'&&history.state&&history.state.flowly&&history.length>1)history.back();else fallback();}
+$('history-back').onclick=()=>leaveHashPage(()=>backToHistorySection());
+if(typeof window!=='undefined'&&window.addEventListener)window.addEventListener('hashchange',()=>routeFromHash());
+// The address decides the page: a page address opens that page; leaving one returns to where it belongs.
+function routeFromHash(){if(!initialized||typeof location==='undefined')return;if(ui.busy){pendingRoute=true;return;}const dest=Object.keys(PAGE_HASH).find(p=>PAGE_HASH[p]===location.hash);if(dest){if(ui.page!==dest)setPage(dest,{fromHash:true});return;}if(ui.page==='history')backToHistorySection(true);else if(ui.page==='overdue')setPage('today',{fromHash:true});}
+if(typeof matchMedia==='function'){const wideQuery=matchMedia('(min-width: 1024px)');wideQuery.addEventListener?.('change',()=>{if(!wideSettings())ui.settingsSection=null;renderSettings();});}
 $('settings-back').onclick=()=>{ui.settingsSection=null;renderSettings();document.querySelector('.settings-link')?.focus();};
 renderThemeChoice();
 document.addEventListener('click',event=>{document.querySelectorAll('.action-menu[open]').forEach(menu=>{if(!menu.contains(event.target))menu.open=false;});});

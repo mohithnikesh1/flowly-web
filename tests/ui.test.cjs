@@ -110,11 +110,15 @@ test('Add Task still works from a paused goal (only the quick-add picker is limi
   assert.equal(u.client.tables.tasks.find(t=>t.title==='Plan restart')?.goal_id,'g1');
 });
 test('Progress Year counts only what its twelve month bars show',async()=>{
-  const u=await createUI();vm.runInContext("ui.progressRange='year';setPage('progress')",u.context);
+  const u=await createUI(),C=require('../planner-core.js');
+  u.client.tables.tasks.push({id:'ty',user_id:u.uid,goal_id:'g1',status:'active',start_date:C.addDays(u.date,40),end_date:null,recurrence_type:'once',scheduled_time:null,title:'Year task'});
+  [[-40,'y1'],[-200,'y2'],[-500,'y3']].forEach(([d,id],i)=>u.client.tables.task_occurrences.push({id,user_id:u.uid,task_id:'ty',scheduled_date:C.addDays(u.date,d),scheduled_time:null,status:'completed',sequence_number:300+i}));
+  await vm.runInContext('refresh()',u.context);
+  vm.runInContext("ui.progressRange='year';setPage('progress')",u.context);
   const bars=u.ids['progress-list'].descendants().filter(n=>n.className==='chart-bar');assert.equal(bars.length,12);
-  const total=bars.reduce((sum,b)=>sum+Number((b.attributes['aria-label'].match(/: (d+) task/)||[])[1]||0),0);
+  const total=bars.reduce((sum,b)=>sum+Number((b.attributes['aria-label'].match(/: (\d+) task/)||[])[1]||0),0);
   const figure=Number(u.ids['progress-list'].descendants().find(n=>n.className==='stat-card').children[0].textContent);
-  assert.equal(total,figure);
+  assert.equal(total,figure);assert.ok(figure>=2,'the two completions inside the year are counted');
 });
 // Overdue: only the last 7 days count; one row on Today; fixes for all of them at once, with Undo.
 // A second daily task with 20 missed days (the first task adds 2 recent ones of its own: 9 recent, 13 older).
@@ -140,10 +144,41 @@ test('Reschedule All spreads overdue tasks from today, at most 3 a day, and Undo
 });
 test('Skip All asks first, then skips only the recent overdue tasks',async()=>{
   const u=await backlogUI();const ids=vm.runInContext('overdueRows().map(o=>o.id)',u.context);
-  const pending=vm.runInContext("bulkOverdue('skip')",u.context);assert.equal(u.ids['confirm-dialog'].open,true);
+  const pending=vm.runInContext("bulkOverdue('skip')",u.context);for(let i=0;i<100&&!u.ids['confirm-dialog'].open;i++)await new Promise(r=>setTimeout(r,1));assert.equal(u.ids['confirm-dialog'].open,true);
   await u.ids['accept-confirm'].click();await pending;
   assert.ok(ids.every(id=>u.client.tables.task_occurrences.find(o=>o.id===id).status==='skipped'));
   assert.equal(vm.runInContext('olderOverdueCount()',u.context),13,'older tasks are untouched');
+});
+test('bulk actions leave a task changed elsewhere alone, and report it',async()=>{
+  const u=await backlogUI();let first=true;
+  u.client.beforeUpdate=(table,rows)=>{if(first&&table==='task_occurrences'){first=false;const other=rows.find(o=>o.id==='b2');other.status='completed';}};
+  await vm.runInContext("bulkOverdue('today')",u.context);
+  assert.equal(u.client.tables.task_occurrences.find(o=>o.id==='b2').status,'completed','the change made elsewhere is kept');
+  assert.match(u.ids['page-status'].textContent,/changed elsewhere/);
+});
+test('a failure midway still offers Undo for what was saved, and Undo restores exactly those',async()=>{
+  const u=await backlogUI();const ids=vm.runInContext('overdueRows().map(o=>o.id)',u.context);const before=new Map(ids.map(id=>[id,u.client.tables.task_occurrences.find(o=>o.id===id).scheduled_date]));
+  let writes=0;u.client.beforeUpdate=()=>{if(++writes===3)u.client.fail='task_occurrences';};
+  await vm.runInContext("bulkOverdue('today')",u.context);
+  assert.match(u.ids['page-status'].textContent,/before an error/);
+  u.client.fail=null;u.client.beforeUpdate=null;
+  const undo=u.ids['page-status'].descendants().find(n=>n.tagName==='BUTTON'&&n.textContent==='Undo');assert.ok(undo,'Undo is offered for the saved part');
+  await undo.click();
+  ids.forEach(id=>assert.equal(u.client.tables.task_occurrences.find(o=>o.id===id).scheduled_date,before.get(id)));
+});
+test('Undo after a bulk move keeps a time that was edited elsewhere meanwhile',async()=>{
+  const u=await backlogUI();await vm.runInContext("bulkOverdue('today')",u.context);
+  u.client.tables.task_occurrences.find(o=>o.id==='b1').scheduled_time='19:30:00';
+  const undo=u.ids['page-status'].descendants().find(n=>n.tagName==='BUTTON'&&n.textContent==='Undo');await undo.click();
+  const row=u.client.tables.task_occurrences.find(o=>o.id==='b1');assert.equal(row.scheduled_time,'19:30:00');assert.notEqual(row.scheduled_date,u.date,'its date is put back');
+});
+test('the address decides the page: going from Assistant Changes to #overdue opens Overdue',async()=>{
+  const u=await createUI();u.context.location.hash='#assistant-changes';vm.runInContext('routeFromHash()',u.context);
+  assert.equal(vm.runInContext('ui.page',u.context),'history');
+  u.context.location.hash='#overdue';vm.runInContext('routeFromHash()',u.context);
+  assert.equal(vm.runInContext('ui.page',u.context),'overdue');
+  u.context.location.hash='';vm.runInContext('routeFromHash()',u.context);
+  assert.equal(vm.runInContext('ui.page',u.context),'today');
 });
 // Quick reschedule (F5) from a task's menu.
 test('Move to Tomorrow moves only that day and keeps it pending',async()=>{
