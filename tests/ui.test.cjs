@@ -20,8 +20,10 @@ class Element {
   querySelectorAll(selector){return this.descendants().filter(n=>selector==='[data-view]'?Boolean(n.dataset.view):selector==='[data-page]'?Boolean(n.dataset.page):selector==='[data-icon]'?Boolean(n.dataset.icon):selector.startsWith('.')?n.className.split(' ').includes(selector.slice(1)):selector.startsWith('#')?n.id===selector.slice(1):selector==='button'?n.tagName==='BUTTON':n.tagName===selector.toUpperCase());}
   querySelector(s){return this.querySelectorAll(s)[0]||null;}
 }
-async function createUI(preview=false){
-  const fixture=setup(),{client,date,uid}=fixture;client.tables.tasks[0].title='Review circuit notes';
+async function createUI(preview=false,guest=false){
+  const fixture=setup(),{client,date,uid}=fixture;
+  // A guest (anonymous "Try it" account) has no email.
+  if(guest)client.auth.getSession=async()=>({data:{session:{user:{id:uid,email:null,is_anonymous:true}}},error:null});client.tables.tasks[0].title='Review circuit notes';
   client.tables.goals.push({id:'g2',user_id:uid,status:'active',goal_type:'avoidance',title:'Avoid scrolling',start_date:date,created_at:new Date().toISOString()});
   client.auth.onAuthStateChange=()=>{};client.auth.signOut=async()=>({error:null});
   const body=new Element('body'), ids={};if(preview)body.dataset.preview='true';
@@ -106,3 +108,5 @@ test('sample preview initializes without Supabase and supports complete/undo',as
   assert.equal(u.ids['day-summary'].textContent,'0 of 4 complete');
   assert.equal(vm.runInContext('LOGIN_PAGE',u.context),'preview-login.html');
 });
+
+test('a guest account (no email) opens the planner and is shown as Guest',async()=>{const u=await createUI(false,true);assert.equal(u.ids.planner.hidden,false);assert.equal(u.ids['account-name'].textContent,'Guest');assert.match(u.ids['settings-email'].textContent,/Guest account/);});

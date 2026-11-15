@@ -6,6 +6,22 @@
   let panelOpen = false;
   let sending = false;
   let chatHistory = []; // kept in memory only; the last few messages are sent with each request
+  let nextVoice = null; // set by AiAssistant.send for spoken questions (Orion): { isActive }
+  let aborter = null; // lets Orion stop a reply when the user starts talking
+  // Spoken requests whose small changes may still be applying. AiAssistant.cancel() (End, Stop talking, talking over Orion)
+  // cancels all of them, so nothing more applies without a popup, even after the reply has finished streaming.
+  const voiceTurns = new Set();
+  // The change Orion made in the latest spoken request ({ proposal, entry, at }); a spoken request makes at most one change.
+  // Spoken "undo" and "that's wrong, do X instead" reverse this one, never an older or typed change.
+  let lastVoiceChange = null;
+  const VOICE_UNDO_WINDOW_MS = 15 * 60 * 1000;
+
+  // By voice, every change except deleting applies straight away (logged, with Undo), unless the server had to guess the day.
+  // Deletions and guessed days open the review popup. "undo_last" isn't a change: it is handled on its own.
+  const autoApplies = (p) => !AiCore.isDelete(p) && !p?.inferred_day && p?.action !== 'undo_last';
+  // Changes and undos run one at a time, in order, so an undo always waits for a change that is still being saved.
+  let opChain = Promise.resolve();
+  const exclusive = (fn) => { const run = opChain.then(fn, fn); opChain = run.catch(() => {}); return run; };
 
   function escapeHtml(str) {
     const div = document.createElement('div');
@@ -462,23 +478,66 @@
   let applier = null;
   const getApplier = () => applier || (applier = AiApply.create({ db, core: PlannerCore }));
 
-  async function applyProposal(proposal, selection) {
+  // opts.guard (voice mode only): checked by the applier right before writing. Returns { ok, committed, entry, reason, cancelled }.
+  // committed means the change was saved, even if refreshing the page afterwards failed.
+  async function applyProposal(proposal, selection, opts) {
     const draft = AiCore.isDraft(proposal);
     let result = null, failure = null;
     const ok = await change(
-      async () => { try { result = await getApplier().apply(proposal, selection); } catch (e) { failure = e; throw e; } },
+      async () => { try { result = await getApplier().apply(proposal, selection, opts || {}); } catch (e) { failure = e; throw e; } },
       draft ? 'Items created.' : 'Change applied.',
       async () => {
         if (proposal.action === 'move_occurrence') jumpToDate(proposal.after.scheduled_date);
         else if (result?.firstDate) jumpToDate(result.firstDate);
       }
     );
-    if (!ok) {
-      addPlainMessage('assistant', `I couldn’t ${draft ? 'create' : 'apply'} “${proposal.summary}”. ${failure ? failure.message : 'The planner was busy. Nothing was changed.'}`);
-      return;
+    if (failure?.cancelled) return { ok: false, committed: false, cancelled: true, reason: failure.message };
+    if (!ok && !result) {
+      const reason = failure ? failure.message : 'The planner was busy. Nothing was changed.';
+      addPlainMessage('assistant', `I couldn’t ${draft ? 'create' : 'apply'} “${proposal.summary}”. ${reason}`);
+      return { ok: false, committed: false, reason };
     }
+    // Saved (if only the refresh afterwards failed, the status line already says to click Refresh).
     addAppliedMessage(proposal, result.entry, result.warning, result.summary || proposal.summary);
     window.dispatchEvent(new Event('ai-change-log-updated'));
+    return { ok: true, committed: true, entry: result.entry || null, reason: result.entry ? '' : (result.warning || '') };
+  }
+
+  // Reverses one applied change. Returns { ok, reason }.
+  async function undoEntry(proposal, entry, opts) {
+    let failure = null;
+    const ok = await change(
+      async () => { try { await getApplier().undo(entry, opts); } catch (e) { failure = e; throw e; } },
+      'Change undone.',
+      async () => { if (proposal.action === 'move_occurrence') jumpToDate(proposal.before.scheduled_date); }
+    );
+    if (ok) window.dispatchEvent(new Event('ai-change-log-updated'));
+    // cancelled: voice mode was stopped before anything was undone (the change stays and can still be undone later).
+    return { ok, reason: failure ? failure.message : ok ? '' : 'Undo could not run right now. Please try again.', final: Boolean(failure) && !failure.cancelled, cancelled: Boolean(failure?.cancelled) };
+  }
+
+  // Undoes the change Orion made in the latest spoken request. Checks the change log first, so a change already undone (from
+  // Settings or the chat's Undo button) or past its window is never undone twice. guard: stop if voice mode was stopped.
+  // Returns { ok, summary, reason, cancelled }; reason 'nothing' when there is no spoken change to undo.
+  function undoVoiceChange(guard) {
+    return exclusive(async () => {
+      const target = lastVoiceChange;
+      if (!target) return { ok: false, reason: 'nothing' };
+      if (Date.now() - target.at > VOICE_UNDO_WINDOW_MS) { lastVoiceChange = null; return { ok: false, reason: 'nothing' }; }
+      const { data: row, error } = await aiClient.from('ai_change_log').select('id, undone_at, undo_expires_at').eq('id', target.entry.id).maybeSingle();
+      if (error) return { ok: false, summary: target.proposal.summary, reason: "I couldn't check the change history just now. Please try again." };
+      if (!row || row.undone_at || (row.undo_expires_at && Date.parse(row.undo_expires_at) < Date.now())) {
+        lastVoiceChange = null;
+        return { ok: false, summary: target.proposal.summary, reason: 'That change was already undone, or is too old to undo.' };
+      }
+      if (guard && !guard()) return { ok: false, cancelled: true, reason: 'Voice mode was stopped, so nothing was undone.' };
+      const r = await undoEntry(target.proposal, target.entry, { guard });
+      if (r.cancelled) return { ok: false, cancelled: true, reason: r.reason };
+      if (r.ok || r.final) lastVoiceChange = null;
+      if (r.ok) { target.entry.markUndone?.(); addPlainMessage('assistant', `Undone by voice: ${target.proposal.summary}`); }
+      else if (r.final) addPlainMessage('assistant', `I couldn't fully undo "${target.proposal.summary}". ${r.reason} Please check Settings, Change history.`);
+      return { ok: r.ok, summary: target.proposal.summary, reason: r.reason };
+    });
   }
 
   // "Archive instead" on a goal deletion: the planner's own archive, which keeps the history. Not an AI change, so not logged.
@@ -498,29 +557,68 @@
     const note = el('p', 'muted small', 'You can undo this for 24 hours.');
     const undoButton = el('button', 'ai-undo-button', 'Undo');
     undoButton.type = 'button';
+    const undone = () => { note.textContent = draft ? 'Undone. The items the AI created have been removed.' : deleted ? 'Undone. Everything that was deleted is back.' : 'Undone. Your calendar is back to how it was.'; undoButton.remove(); };
     undoButton.addEventListener('click', async () => {
       undoButton.disabled = true;
-      let failure = null;
-      const ok = await change(
-        async () => { try { await getApplier().undo(entry); } catch (e) { failure = e; throw e; } },
-        'Change undone.',
-        async () => { if (proposal.action === 'move_occurrence') jumpToDate(proposal.before.scheduled_date); }
-      );
-      if (ok) { note.textContent = draft ? 'Undone. The items the AI created have been removed.' : deleted ? 'Undone. Everything that was deleted is back.' : 'Undone. Your calendar is back to how it was.'; undoButton.remove(); window.dispatchEvent(new Event('ai-change-log-updated')); }
-      else { note.textContent = failure ? failure.message : 'Undo could not run right now. Please try again.'; if (failure) undoButton.remove(); else undoButton.disabled = false; }
+      const r = await undoEntry(proposal, entry);
+      if (lastVoiceChange?.entry === entry && (r.ok || r.final)) lastVoiceChange = null;
+      if (r.ok) undone();
+      else { note.textContent = r.reason; if (r.final) undoButton.remove(); else undoButton.disabled = false; }
     });
+    entry.markUndone = undone;
     bubble.append(note, undoButton);
     document.getElementById('ai-messages').scrollTop = document.getElementById('ai-messages').scrollHeight;
   }
 
-  async function reviewProposals(proposals) {
+  // Returns the set of proposals that were applied straight away by voice (saved, without the popup).
+  // Returns { applied: proposals applied straight away by voice, results: what happened to each one shown in the popup }.
+  async function reviewProposals(proposals, turn, message) {
+    const applied = new Set();
+    const results = [];
+    // Spoken requests: changes apply now (except deletions and guessed days), and Orion says so (or what went wrong). If the
+    // voice turn was cancelled (End, Stop talking, talking over Orion), the rest open the review popup like typed requests.
+    if (turn) {
+      const guard = () => !turn.cancelled && turn.isActive();
+      // "That's wrong / do it differently": undo the latest spoken change first. The corrected version is then asked for again
+      // by Orion (as a new request), so it is planned against the planner as it is after the undo.
+      if (proposals[0]?.action === 'undo_last') {
+        const r = await undoVoiceChange(guard);
+        const redoText = r.ok && proposals[0].after.redo && guard() ? message : '';
+        emit('ai-undo-done', { ok: r.ok, reason: r.reason || '', summary: r.summary || '', cancelled: Boolean(r.cancelled), redoText });
+        return { applied, results };
+      }
+      const later = [];
+      let autoUsed = false; // one change per spoken turn (the server sends at most one; this is a second line of defence)
+      for (const p of proposals) {
+        if (!autoApplies(p) || !guard() || autoUsed) { later.push(p); continue; }
+        autoUsed = true;
+        const r = await exclusive(() => applyProposal(p, p.action === 'log_checkin' ? { includeNote: true } : null, { guard }));
+        if (r.cancelled) { later.push(p); continue; }
+        // A saved change always replaces the undo target: with no log entry there is nothing safe to undo by voice,
+        // so "undo" must not reach back to an older change.
+        if (r.committed) { lastVoiceChange = r.entry ? { proposal: p, entry: r.entry, at: Date.now() } : null; applied.add(p); }
+        emit('ai-change-applied', { ok: r.ok, summary: p.summary, reason: r.reason || '', noUndo: Boolean(r.committed && !r.entry) });
+      }
+      proposals = later;
+    }
+    proposals = proposals.filter(p => p.action !== 'undo_last'); // only meaningful by voice
     for (let i = 0; i < proposals.length; i++) {
-      const { decision, selection } = await showReview(proposals[i], i, proposals.length);
-      if (decision === 'apply') await applyProposal(proposals[i], selection);
-      else if (decision === 'archive') await archiveInstead(proposals[i]);
-      else addPlainMessage('assistant', `Cancelled: ${proposals[i].summary}. Nothing was ${AiCore.isDraft(proposals[i]) ? 'created' : 'changed'}.`);
+      const p = proposals[i];
+      const { decision, selection } = await showReview(p, i, proposals.length);
+      if (decision === 'apply') {
+        const r = await exclusive(() => applyProposal(p, selection));
+        if (turn && r.committed) lastVoiceChange = r.entry ? { proposal: p, entry: r.entry, at: Date.now() } : null;
+        results.push({ summary: p.summary, outcome: r.ok ? 'applied' : 'failed', reason: r.reason || '' });
+      } else if (decision === 'archive') {
+        await archiveInstead(p);
+        results.push({ summary: p.summary, outcome: 'archived' });
+      } else {
+        addPlainMessage('assistant', `Cancelled: ${p.summary}. Nothing was ${AiCore.isDraft(p) ? 'created' : 'changed'}.`);
+        results.push({ summary: p.summary, outcome: 'cancelled' });
+      }
     }
     document.getElementById('ai-input')?.focus();
+    return { applied, results };
   }
 
   // ---------- chat panel ----------
@@ -596,6 +694,8 @@
 
   async function handleSubmit(event) {
     event.preventDefault();
+    // Taken at once, so an early return below can never leave a typed message marked as spoken.
+    const voiceRequest = nextVoice; nextVoice = null;
     if (sending) return;
 
     const input = document.getElementById('ai-input');
@@ -619,10 +719,18 @@
       sending = false;
       sendButton.disabled = false;
       statusEl.textContent = '';
+      emit('ai-reply-done', { text: 'Please log in again.', proposals: 0 });
       return;
     }
 
     let proposals = [];
+    let finalText = '';
+    let interrupted = false;
+    let historyItem = null, replyText = '';
+    const turn = voiceRequest ? { cancelled: false, isActive: voiceRequest.isActive || (() => true), afterUndo: voiceRequest.afterUndo === true } : null;
+    const voice = Boolean(turn);
+    if (turn) { voiceTurns.forEach(t => { t.cancelled = true; }); voiceTurns.add(turn); } // a new spoken request supersedes older ones
+    aborter = new AbortController();
     try {
       const response = await fetch(`${SUPABASE_URL}/functions/v1/ai-chat`, {
         method: 'POST',
@@ -631,14 +739,18 @@
           Authorization: `Bearer ${session.access_token}`,
           apikey: SUPABASE_PUBLISHABLE_KEY,
         },
-        body: JSON.stringify({ message, history: AiCore.trimHistory(chatHistory), supports_proposals: true }),
+        body: JSON.stringify({ message, history: AiCore.trimHistory(chatHistory), supports_proposals: true, ...(voice ? { voice: true } : {}), ...(turn?.afterUndo ? { after_undo: true } : {}) }),
+        signal: aborter.signal,
       });
 
       const contentType = response.headers.get('content-type') || '';
 
       if (contentType.includes('application/json')) {
         const data = await response.json();
-        addPlainMessage('assistant', data?.error || data?.reply || "I'm not sure how to respond to that.");
+        finalText = data?.error || data?.reply || "I'm not sure how to respond to that.";
+        addPlainMessage('assistant', finalText);
+        // A guest who has used their free messages: offer to save their planner as an account right away.
+        if (/^guest/.test(String(data?.limit || ''))) window.GuestUpgrade?.open();
       } else if (response.ok && response.body) {
         statusEl.textContent = '';
         const bubble = createAssistantBubble();
@@ -653,33 +765,83 @@
           // Only the text part is shown while streaming; the proposals arrive at the very end.
           bubble.innerHTML = formatAssistantText(AiCore.visibleText(fullText));
           messagesEl.scrollTop = messagesEl.scrollHeight;
+          emit('ai-reply-delta', { text: AiCore.visibleText(fullText) });
         }
 
         const reply = AiCore.parseReply(fullText);
         proposals = reply.proposals;
         if (!reply.text) {
-          bubble.textContent = proposals.length
+          // Spoken small changes apply straight away, so say what is being done rather than asking for a review.
+          bubble.textContent = proposals[0]?.action === 'undo_last' ? 'Undoing my last change.'
+            : proposals.length === 1 && voice && autoApplies(proposals[0])
+            ? `Done. ${proposals.map(p => p.summary.replace(/"/g, '')).join('. ')}.`
+            : proposals.length
             ? 'I’ve suggested a change. Please review it.'
             : "I'm not sure how to respond to that.";
         }
+        finalText = reply.text || bubble.textContent;
         chatHistory.push({ role: 'user', content: message });
-        chatHistory.push({ role: 'assistant', content: AiCore.historyEntry(reply.text, proposals) || '(no reply)' });
+        // Recorded as suggestions for now; changes that really get applied by voice are marked "Done" once saved (below).
+        replyText = reply.text;
+        historyItem = { role: 'assistant', content: AiCore.historyEntry(reply.text, proposals) || '(no reply)' };
+        chatHistory.push(historyItem);
         chatHistory = AiCore.trimHistory(chatHistory);
       } else {
-        addPlainMessage('assistant', "I couldn't reach the assistant just now. Please try again in a moment.");
+        finalText = "I couldn't reach the assistant just now. Please try again in a moment.";
+        addPlainMessage('assistant', finalText);
       }
     } catch (err) {
-      console.error('ai-chat fetch error:', err);
-      addPlainMessage('assistant', "I couldn't reach the assistant just now. Please try again in a moment.");
+      if (err && err.name === 'AbortError') {
+        // Stopped because the user started talking: nothing is applied, and the cut-off reply isn't kept in the chat memory.
+        interrupted = true; proposals = [];
+        addPlainMessage('assistant', '(Stopped.)');
+      } else {
+        console.error('ai-chat fetch error:', err);
+        finalText = "I couldn't reach the assistant just now. Please try again in a moment.";
+        addPlainMessage('assistant', finalText);
+      }
     } finally {
       sending = false;
+      aborter = null;
       sendButton.disabled = false;
       statusEl.textContent = '';
     }
+    const firstAuto = voice ? proposals.findIndex(autoApplies) : -1;
+    const reviews = voice ? proposals.filter((p, i) => i !== firstAuto && p.action !== 'undo_last').length : proposals.length;
+    emit('ai-reply-done', { text: finalText, proposals: proposals.length, reviews, interrupted });
 
-    // The popup opens by itself, so a change is never made without the user seeing it first.
-    if (proposals.length) await reviewProposals(proposals);
+    // The popup opens by itself for anything that needs a look first. Small spoken changes apply straight away (with Undo).
+    try {
+      if (proposals.length) {
+        const { applied, results } = await reviewProposals(proposals, turn, message);
+        if (historyItem && applied.size) historyItem.content = AiCore.historyEntry(replyText, proposals, (p) => applied.has(p)) || '(no reply)';
+        emit('ai-review-done', { results });
+      }
+    } finally {
+      if (turn) voiceTurns.delete(turn);
+    }
   }
 
+  // Lets other features (the Orion voice mode) listen to replies as they stream and finish.
+  function emit(name, detail) { window.dispatchEvent(new CustomEvent(name, { detail })); }
+
   buildUI();
+
+  // Sends a message as if typed (options.voice asks for a short spoken-style reply). Returns false if a reply is still in progress.
+  window.AiAssistant = {
+    get busy() { return sending; },
+    send(text, options = {}) {
+      if (sending || !String(text || '').trim()) return false;
+      const input = document.getElementById('ai-input');
+      input.value = String(text).trim();
+      nextVoice = options.voice ? { isActive: typeof options.isActive === 'function' ? options.isActive : null, afterUndo: options.afterUndo === true } : null;
+      document.getElementById('ai-form').requestSubmit();
+      return true;
+    },
+    // Stops the reply that is streaming in, and any small spoken changes not yet applied (they go to the review popup instead).
+    cancel() { if (aborter) aborter.abort(); voiceTurns.forEach(t => { t.cancelled = true; }); },
+    // Undoes the change Orion made in the latest spoken request. guard: optional "is this still wanted?" check.
+    // Resolves to { ok, summary, reason, cancelled }.
+    undoLastVoiceChange(guard) { return undoVoiceChange(guard); },
+  };
 })();

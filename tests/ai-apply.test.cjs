@@ -82,6 +82,24 @@ test('apply move updates the occurrence, logs it, and undo restores it', async (
   assert.ok(tables.ai_change_log[0].undone_at);
 });
 
+test('a voice guard that turns false during the reads stops the change before anything is written', async () => {
+  const { tables, db, transitions, ai } = setup();
+  let active = true;
+  const read = db.read;
+  db.read = async function () { active = false; return read.call(this); }; // End pressed while the planner was being read
+  for (const p of [move, target, pause]) {
+    await assert.rejects(ai.apply(p, null, { guard: () => active }), (e) => e.cancelled === true);
+  }
+  assert.equal(tables.task_occurrences[0].scheduled_date, '2026-09-20');
+  assert.equal(tables.goals[0].target_date, '2026-12-01');
+  assert.equal(transitions.length, 0);
+  assert.equal(tables.ai_change_log.length, 0);
+  // A guard that stays true changes nothing about normal applying.
+  const ok = setup();
+  const { entry } = await ok.ai.apply(move, null, { guard: () => true });
+  assert.ok(entry);
+});
+
 test('apply is refused when the task changed after the suggestion', async () => {
   const { tables, ai } = setup();
   tables.task_occurrences[0].scheduled_date = '2026-09-25';
@@ -345,4 +363,29 @@ test('bulk undo is refused if a task was edited after, tolerates deleted tasks, 
   b.tables.task_occurrences.splice(b.tables.task_occurrences.findIndex(o => o.id === 'o3'), 1);
   await b.ai.undo(r2.entry);
   assert.equal(b.tables.task_occurrences.find(o => o.id === 'o2').scheduled_date, '2026-09-22');
+});
+
+test('voice stop during an undo\'s reads: nothing is undone, and the error says it was stopped', async () => {
+  const { tables, db, ai } = setup();
+  const { entry } = await ai.apply(move);
+  let active = true;
+  const read = db.read;
+  db.read = async function () { active = false; return read.call(this); }; // End pressed while the undo was reading
+  await assert.rejects(ai.undo(entry, { guard: () => active }), (e) => e.cancelled === true);
+  assert.equal(tables.task_occurrences[0].scheduled_date, '2026-09-23', 'the move stays');
+  assert.equal(tables.ai_change_log[0].undone_at, null);
+});
+
+test('voice stop while additions read the goal\'s milestones: nothing is created', async () => {
+  const { tables, db, ai } = setup();
+  const before = { milestones: tables.milestones.length, tasks: tables.tasks.length, log: tables.ai_change_log.length };
+  let reads = 0;
+  const read = db.read;
+  db.read = async function () { reads++; return read.call(this); };
+  const additions = { id: 'pa', action: 'add_to_goal', summary: 'Add 1 milestone and 1 task to "Goal"', target: { goal_id: 'g1', goal_title: 'Goal' }, before: {},
+    after: { milestones: [{ ref: 'm1', title: 'New milestone', description: null, target_date: null }],
+      tasks: [{ ref: 't1', title: 'New task', description: null, milestone_ref: 'm1', milestone_id: null, recurrence_type: 'once', interval_days: null, days_of_week: null, start_date: '2026-09-25', end_date: null, scheduled_time: null }] } };
+  // Still active for the first check, stopped by the time the milestones have been read.
+  await assert.rejects(ai.apply(additions, null, { guard: () => reads < 2 }), (e) => e.cancelled === true);
+  assert.equal(tables.milestones.length, before.milestones); assert.equal(tables.tasks.length, before.tasks); assert.equal(tables.ai_change_log.length, before.log);
 });

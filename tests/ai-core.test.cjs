@@ -82,6 +82,9 @@ test('at most three proposals are kept', () => {
 test('history entries mention suggestions and history keeps the last ten', () => {
   assert.equal(A.historyEntry('Sure.', []), 'Sure.');
   assert.equal(A.historyEntry('', [{ summary: 'Pause "X"' }]), '(I suggested: Pause "X".)');
+  // Small spoken changes applied without review are remembered as done, not as suggestions.
+  const quick = { summary: 'Move "Gym" to Mon', quick: true }, big = { summary: 'Shift 5 tasks' };
+  assert.equal(A.historyEntry('Done.', [quick, big], (p) => p.quick), 'Done. (Done: Move "Gym" to Mon.) (I suggested: Shift 5 tasks.)');
   const h = Array.from({ length: 15 }, (_, i) => ({ role: 'user', content: String(i) }));
   assert.equal(A.trimHistory(h).length, 10);
   assert.equal(A.trimHistory(h)[0].content, '5');

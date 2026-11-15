@@ -1,0 +1,37 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta http-equiv="Content-Security-Policy" content="connect-src 'none'; form-action 'none'">
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+  <title>Login motion preview · Goal Planner</title>
+  <link rel="stylesheet" href="style.css" />
+  <link rel="icon" type="image/svg+xml" href="favicon.svg" />
+  <meta name="theme-color" content="#111216" />
+</head>
+<body class="preview-mode">
+  <main class="auth-screen"><div class="ambient-surface ambient-login" aria-hidden="true"><canvas data-ambient="login"></canvas></div><button type="button" class="ambient-toggle" data-ambient-toggle aria-pressed="true">Ambient effects: On</button>
+    <div class="auth-card">
+      <span class="brand-mark" aria-hidden="true"></span>
+      <h1>Welcome back.</h1>
+      <p class="auth-subtitle">A little more flow. The same focused workspace.</p>
+
+      <form id="login-form">
+        <label for="email">Email</label>
+        <input type="email" id="email" value="demo@example.com" readonly />
+
+        <label for="password">Password</label>
+        <input type="password" id="password" value="preview-only" disabled />
+
+        <button type="submit">Open sample planner</button>
+      </form>
+
+      <p id="auth-message" class="auth-message" role="status"></p>
+    </div>
+    <p class="preview-banner preview-login-banner">Animation preview · no login needed · no account connected</p>
+  </main>
+
+  <script src="preview-login.js"></script>
+  <script src="planner-motion.js"></script><script src="ambient.js"></script>
+</body>
+</html>

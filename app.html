@@ -1,7 +1,7 @@
 <!DOCTYPE html>
 <html lang="en">
 <head>
-  <meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <meta name="theme-color" content="#111216">
   <title>Today · Goal Planner</title><link rel="stylesheet" href="style.css"><link rel="icon" type="image/svg+xml" href="favicon.svg">
 </head>
@@ -47,8 +47,8 @@
   <dialog id="detail-dialog" aria-labelledby="detail-title"><header class="section-header"><h2 id="detail-title">Goal details</h2><button id="close-detail" class="icon-button" aria-label="Close goal details"><span data-icon="x"></span></button></header><div id="detail-content"></div></dialog>
   <dialog id="confirm-dialog" aria-labelledby="confirm-title" aria-describedby="confirm-copy"><div class="confirm-icon" data-icon="target"></div><h2 id="confirm-title">Confirm change</h2><p id="confirm-copy"></p><div class="dialog-actions"><button id="cancel-confirm">Cancel</button><button id="accept-confirm" class="primary">Confirm</button></div></dialog>
   <div id="celebration" class="celebration" role="status" hidden><span data-icon="check"></span><strong>Goal complete.</strong><span>That’s a step worth celebrating.</span></div>
-  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.118.0/dist/umd/supabase.js" integrity="sha384-TcHRA3zBbn+Lexh5n+Oil4guNPOS3rjNDpGRAN46u/s/mB2IZ50ceC6TYDU2yvgK" crossorigin="anonymous"></script>
   <script src="planner-motion.js"></script><script src="ambient.js"></script>
-  <script src="config.js"></script><script src="planner-core.js"></script><script src="planner-data.js"></script><script src="app.js"></script><script src="ai-core.js"></script><script src="ai-apply.js"></script><script src="ai-assistant.js"></script><script src="ai-history.js"></script>
+  <script src="config.js"></script><script src="planner-core.js"></script><script src="planner-data.js"></script><script src="app.js"></script><script src="ai-core.js"></script><script src="ai-apply.js"></script><script src="ai-assistant.js"></script><script src="ai-history.js"></script><script src="voice-core.js"></script><script src="voice.js"></script><script src="guest.js"></script>
 </body>
 </html>

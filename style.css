@@ -127,3 +127,59 @@ html.motion-enhanced:not(.reduce-motion) dialog[open],html.motion-enhanced:not(.
 .ai-history-copy{min-width:0;flex:1}.ai-history-summary{margin:0 0 4px;font-size:.9375rem;overflow-wrap:anywhere}.ai-history-copy p{margin:0}.ai-history-message{margin-top:6px!important;color:var(--danger)}
 .ai-history-item.state-undone .ai-history-summary,.ai-history-item.state-expired .ai-history-summary{color:var(--muted)}
 .ai-history-item .ai-undo-button{margin:0;flex:none}
+/* Orion voice mode (Phase 3): a slim voice strip in the top bar. Hidden unless voice mode is switched on for this device. */
+.topbar .orion{flex:0 1 auto;min-width:0;margin:0 auto}
+.orion{position:relative;--level:0;--tone:184,166,250}
+.orion[data-state="hearing"]{--tone:127,216,255}
+.orion[data-state="thinking"],.orion[data-state="starting"]{--tone:200,185,255}
+.orion[data-state="muted"],.orion[data-state="off"]{--tone:140,140,160}
+.orion[data-state="error"]{--tone:242,164,174}
+.orion[data-state="review"]{--tone:227,189,134}
+.orion-strip{display:flex;align-items:center;gap:10px;height:40px;padding:0 6px 0 14px;border-radius:999px;border:1px solid var(--border);background:linear-gradient(180deg,#1c1c24,#16161c);box-shadow:inset 0 1px 0 #ffffff08,0 0 0 1px #00000040;transition:border-color .3s,box-shadow .3s}
+.orion.is-live .orion-strip{border-color:rgba(var(--tone),.35);box-shadow:inset 0 1px 0 #ffffff08,0 0 calc(6px + 22px*var(--level)) rgba(var(--tone),calc(.08 + .22*var(--level)))}
+.orion:not(.is-live) .orion-strip{cursor:pointer}
+.orion:not(.is-live) .orion-strip:hover{border-color:#b8a6fa66}
+.orion-core{position:relative;flex:none;width:12px;height:12px;border-radius:50%;background:radial-gradient(circle at 40% 35%,#fff 0 18%,rgba(var(--tone),1) 45%,rgba(var(--tone),.35) 100%);box-shadow:0 0 calc(4px + 14px*var(--level)) rgba(var(--tone),.85);transform:scale(calc(1 + .35*var(--level)));transition:background .3s}
+.orion-core::after{content:"";position:absolute;inset:-5px;border-radius:50%;border:1.5px solid transparent;border-top-color:rgba(var(--tone),.9);border-right-color:rgba(var(--tone),.25);opacity:0;transition:opacity .3s}
+.orion[data-state="thinking"] .orion-core::after,.orion[data-state="starting"] .orion-core::after{opacity:1;animation:orion-spin .9s linear infinite}
+.orion:not(.is-live) .orion-core{animation:orion-breathe 2.8s var(--ease) infinite}
+@keyframes orion-spin{to{transform:rotate(360deg)}}
+@keyframes orion-breathe{0%,100%{box-shadow:0 0 3px #b8a6fa55}50%{box-shadow:0 0 12px #b8a6facc}}
+.orion-name{font-size:.6875rem;font-weight:650;letter-spacing:.28em;color:#e8e2ff;padding-left:.1em}
+.orion-wave{display:block;width:150px;height:30px;flex:none}
+.orion-state{font-size:.75rem;color:var(--muted);white-space:nowrap;min-width:6.5em;font-variant-numeric:tabular-nums}
+.orion-start{min-height:28px;padding:3px 12px;border-radius:999px;font-size:.75rem;letter-spacing:.04em;background:var(--accent-soft);border-color:#b8a6fa55;color:#e8e2ff}
+.orion-start:hover{background:#b8a6fa30;border-color:var(--accent)}
+.orion-controls{display:flex;gap:2px}
+.orion-controls button{width:30px;min-height:30px;padding:6px;border-radius:50%;background:transparent;border-color:transparent;color:var(--muted)}
+.orion-controls button:hover{background:var(--surface-3);color:var(--text)}
+.orion-controls button[aria-pressed="true"]{color:var(--danger);background:#f2a4ae14}
+.orion-controls svg{width:16px;height:16px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
+.orion-caption{position:absolute;top:calc(100% + 10px);left:50%;z-index:40;width:max-content;max-width:min(520px,86vw);transform:translate(-50%,-4px);padding:9px 16px;border-radius:12px;background:#16161ce6;border:1px solid #b8a6fa2e;box-shadow:0 10px 30px #0008;backdrop-filter:blur(8px);color:var(--text);font-size:.9375rem;line-height:1.45;text-align:center;opacity:0;pointer-events:none;transition:opacity .35s var(--ease),transform .35s var(--ease)}
+.orion-caption.is-shown{opacity:1;transform:translate(-50%,0)}
+.orion-caption p{margin:0}
+.orion-voice-settings select{margin-top:6px;width:auto}
+@media(max-width:980px){.orion-wave{width:110px}.orion-name{display:none}}
+@media(max-width:680px){.orion-wave{width:64px}.orion-state{display:none}.orion-strip{gap:6px;padding-left:10px}.orion-caption{position:fixed;top:64px;max-width:calc(100vw - 32px)}}
+.reduce-motion .orion-core,.reduce-motion .orion-core::after{animation:none!important}
+/* Sign-in page: tabs, guest button, bot check. Guest banner and small dialogs inside the app. */
+.auth-tabs{display:grid;grid-template-columns:1fr 1fr;gap:4px;padding:4px;margin:0 0 22px;background:#14151b;border:1px solid var(--border);border-radius:10px}.auth-tabs button{background:transparent;border-color:transparent;min-height:36px;color:var(--muted)}.auth-tabs [aria-selected=true]{background:var(--surface-3);color:var(--text)}
+.captcha-box:empty{display:none}.captcha-box{margin:16px 0 0;min-height:65px;display:flex;justify-content:center}
+.auth-or{display:flex;align-items:center;gap:12px;color:var(--muted);font-size:.8125rem;margin:22px 0 16px}.auth-or::before,.auth-or::after{content:"";flex:1;border-top:1px solid var(--border)}
+.guest-button{width:100%;min-height:44px;background:transparent;border-color:#b8a6fa55;color:#ded4ff;font-weight:550}.guest-button:hover{background:var(--accent-soft);border-color:var(--accent)}
+.auth-fineprint{color:var(--muted);font-size:.8125rem;margin:10px 0 0;text-align:center}.auth-message.is-info{color:var(--green)}
+.guest-banner{display:flex;align-items:center;justify-content:space-between;gap:16px;margin:-16px 0 28px;padding:14px 18px;border:1px solid #b8a6fa33;border-radius:12px;background:linear-gradient(100deg,#b8a6fa14,#b8a6fa06)}.guest-banner p{margin:0;font-size:.875rem;color:#ddd5f5}.guest-banner button{flex:none}
+dialog.small-dialog{height:fit-content;max-height:90dvh;width:min(450px,calc(100% - 32px));border-radius:16px;margin:auto;inset:0;padding:30px}
+@media(max-width:680px){.guest-banner{flex-direction:column;align-items:stretch;margin-top:-8px}dialog.small-dialog{margin:auto;height:fit-content;inset:0;padding:26px}}
+/* Orion: offer to download the natural voice (strip button + Settings row). */
+.orion-natural{min-height:28px;padding:3px 10px;font-size:.75rem;background:transparent;border-color:#b8a6fa44;color:#ded4ff;white-space:nowrap}.orion-natural:hover{background:var(--accent-soft);border-color:var(--accent)}
+.orion-natural-row{display:flex;align-items:center;gap:12px;flex-wrap:wrap;margin:6px 0 18px}.orion-natural-row p{margin:0}
+@media(max-width:680px){.orion-natural{display:none}}
+/* Phones: everything fits the screen width (no sideways scrolling), and text fields never trigger iOS auto-zoom. */
+@media(max-width:680px){
+.topbar{gap:8px;flex-wrap:nowrap}.topbar .breadcrumb{display:none}.topbar .orion{margin:0;flex:1 1 auto}.topbar .actions{flex-wrap:nowrap;flex:0 0 auto;margin-left:auto}.topbar .primary{white-space:nowrap}
+.calendar-scroll{overflow-x:visible}.calendar{min-width:0}.calendar .weekday{font-size:.6875rem;padding-left:0;padding-right:0;text-align:center}.calendar-day{min-height:76px;padding:6px 3px;gap:3px}.calendar-day .day-number{font-size:.75rem}.calendar-event{font-size:.625rem;padding:2px 3px}
+.page-heading>.primary,#new-goal{white-space:nowrap;flex:0 0 auto}
+input:not([type=checkbox]):not([type=radio]):not([type=range]),select,textarea,#ai-input{font-size:16px}
+}
+@media(max-width:680px){.workspace{padding-top:env(safe-area-inset-top);padding-left:max(18px,env(safe-area-inset-left));padding-right:max(18px,env(safe-area-inset-right))}}

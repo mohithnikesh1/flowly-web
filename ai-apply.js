@@ -336,9 +336,14 @@
     }
 
     // Creates the ticked items. If anything fails part-way, the items already created are removed again.
-    async function createDraft(p, chosen) {
+    async function createDraft(p, chosen, opts) {
       const uid = db.user.id;
             const made = { goal: null, milestones: [], tasks: [] };
+      // Additions read the goal's milestones before writing anything; the last voice-mode stop check comes after that read,
+      // right before the first write (a new plan's first write is the goal itself).
+      let existing = null;
+      if (p.action !== 'create_goal_plan') existing = (await db.read()).milestones.filter(m => m.goal_id === p.target.goal_id);
+      stopIfCancelled(opts);
       try {
         let goalId = p.target.goal_id;
         if (p.action === 'create_goal_plan') {
@@ -346,7 +351,7 @@
           made.goal = await db.insert('goals', { title: g.title, description: g.description || null, target_date: g.target_date || null, goal_type: g.goal_type, start_date: g.goal_type === 'avoidance' ? g.start_date : null });
           goalId = made.goal.id;
         }
-        const existing = (await db.read()).milestones.filter(m => m.goal_id === goalId);
+        if (!existing) existing = (await db.read()).milestones.filter(m => m.goal_id === goalId);
         let order = Math.max(-1, ...existing.map(m => m.order_index ?? 0)) + 1;
         const idByRef = new Map();
         for (const m of chosen.milestones) {
@@ -372,11 +377,22 @@
       }
     }
 
-    async function applyDraft(p, selection) {
+    // Voice mode: stop before the first write if the session was ended or the user interrupted (opts.guard returns false).
+    // Once a plan or bulk change has started saving it finishes (or rolls back as far as it can on an error).
+    function stopIfCancelled(opts) {
+      if (opts && opts.guard && !opts.guard()) {
+        const stopped = new Error('Voice mode was stopped before this change was made, so nothing was changed.');
+        stopped.cancelled = true;
+        throw stopped;
+      }
+    }
+
+    async function applyDraft(p, selection, opts) {
       const chosen = chosenItems(p, selection);
       const data = await db.read();
       checkDraft(p, chosen, data, { core, timezone: db.timezone });
-      const { goalId, made } = await createDraft(p, chosen);
+      stopIfCancelled(opts);
+      const { goalId, made } = await createDraft(p, chosen, opts);
       const after = {
         created_goal: p.action === 'create_goal_plan',
         goal: made.goal ? { title: made.goal.title, description: made.goal.description ?? null, target_date: made.goal.target_date ?? null } : null,
@@ -405,10 +421,11 @@
       one(rows, STALE_BULK);
     }
 
-    async function applyBulk(p, selection) {
+    async function applyBulk(p, selection, opts) {
       const items = p.after.items.filter(i => !selection || selection.has(i.occurrence_id));
       const data = await db.read();
       checkBulk(items, data, { core, timezone: db.timezone });
+      stopIfCancelled(opts);
       const done = [];
       try {
         for (const i of items) { await setOccurrence(i.occurrence_id, i.before, i.after); done.push(i); }
@@ -511,13 +528,16 @@
       }
     }
 
-    async function apply(p, selection) {
+    // opts.guard (voice mode): checked right before the first write, after every wait. If it returns false, nothing is
+    // written and the error carries cancelled: true (the voice session ended or the user stopped or talked over Orion).
+    async function apply(p, selection, opts = {}) {
       await preflight(); // never change data if the change could not be logged for Undo
       if (isDeleteAction(p.action)) return applyDelete(p);
-      if (isDraft(p.action)) return applyDraft(p, selection);
-      if (p.action === 'bulk_change') return applyBulk(p, selection);
+      if (isDraft(p.action)) return applyDraft(p, selection, opts);
+      if (p.action === 'bulk_change') return applyBulk(p, selection, opts);
       const data = await db.read();
       const rows = checkApply(p, data, { core, timezone: db.timezone });
+      stopIfCancelled(opts);
       const uid = db.user.id;
       if (p.action === 'log_checkin') return applyCheckin(p, selection, rows);
       if (p.action === 'set_task_status') return applyTaskStatus(p, rows);
@@ -544,9 +564,11 @@
       return error ? { entry: null, warning: 'The change was applied, but it could not be logged, so Undo is not available.' } : { entry };
     }
 
-    async function undo(entry) {
+    // opts.guard (voice mode): checked after the reads, right before the first write.
+    async function undo(entry, opts) {
       const data = await db.read();
       checkUndo(entry, data);
+      stopIfCancelled(opts);
       if (isDraft(entry.action)) await undoDraft(entry, data);
       else if (entry.action === 'bulk_change') await undoBulk(entry, data);
       else if (isDeleteAction(entry.action)) await restoreDeleted(entry, data);

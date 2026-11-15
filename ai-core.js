@@ -5,7 +5,8 @@
   const SEPARATOR = '\u001e'; // the server puts this between the reply text and the proposals JSON
   const DRAFT_ACTIONS = ['create_goal_plan', 'add_to_goal'];
   const DELETE_ACTIONS = ['delete_goal', 'delete_milestone', 'delete_task'];
-  const ACTIONS = ['move_occurrence', 'change_goal_target_date', 'pause_goal', 'resume_goal', 'bulk_change', 'log_checkin', 'set_task_status', ...DRAFT_ACTIONS, ...DELETE_ACTIONS];
+  // undo_last: "undo the change Orion just made" (voice only; handled by the page, never written as a change itself).
+  const ACTIONS = ['undo_last', 'move_occurrence', 'change_goal_target_date', 'pause_goal', 'resume_goal', 'bulk_change', 'log_checkin', 'set_task_status', ...DRAFT_ACTIONS, ...DELETE_ACTIONS];
   const isDelete = (p) => DELETE_ACTIONS.includes(p?.action);
   const CHECKIN_RESULTS = ['clean', 'difficult_day', 'relapse'];
   const MAX_BULK_ITEMS = 60;
@@ -60,6 +61,7 @@
   function validProposal(p) {
     if (!p || typeof p !== 'object' || typeof p.summary !== 'string' || !ACTIONS.includes(p.action)) return false;
     if (!p.target || typeof p.target !== 'object' || !p.before || typeof p.before !== 'object' || !p.after || typeof p.after !== 'object') return false;
+    if (p.action === 'undo_last') return typeof p.after.redo === 'boolean';
     if (DRAFT_ACTIONS.includes(p.action)) return validDraft(p);
     if (p.action === 'bulk_change') return validBulk(p);
     if (isDelete(p)) {
@@ -94,8 +96,12 @@
   }
 
   // ---------- chat history sent back to the server ----------
-  function historyEntry(text, proposals) {
-    const note = proposals.length ? ` (I suggested: ${proposals.map(p => p.summary).join('; ')}.)` : '';
+  // applied(p): true for a change that applies without review (small spoken changes), so the assistant later knows it
+  // was done rather than only suggested.
+  function historyEntry(text, proposals, applied = () => false) {
+    const done = proposals.filter(p => applied(p)), shown = proposals.filter(p => !applied(p));
+    const list = (ps) => ps.map(p => p.summary).join('; ');
+    const note = (done.length ? ` (Done: ${list(done)}.)` : '') + (shown.length ? ` (I suggested: ${list(shown)}.)` : '');
     return (text + note).trim();
   }
   function trimHistory(history) { return history.slice(-MAX_HISTORY); }
