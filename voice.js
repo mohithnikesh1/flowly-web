@@ -12,6 +12,8 @@
   const FLAG = 'gp-voice', VOICE_PREF = 'gp-orion-voice-name';
   // The natural voice is a one-time download (about 90-300 MB), so it is only fetched after the person asks for it.
   const NATURAL = 'gp-orion-natural', TIP_SHOWN = 'gp-orion-natural-tip';
+  // Conversation mode: 'live' (OpenAI's realtime voice: most natural, interruptible) or 'classic' (transcribe, think, speak).
+  const ENGINE = 'gp-orion-engine';
   const VOICES = [['bm_george', 'George (British)'], ['bm_fable', 'Fable (British)'], ['am_michael', 'Michael (American)'], ['am_fenrir', 'Fenrir (American)'], ['bf_emma', 'Emma (British)'], ['af_heart', 'Heart (American)']];
 
   // Orion is on for everyone unless turned off on this device (Settings, or ?voice=0). ?voice=1 turns it back on.
@@ -48,7 +50,9 @@
     awaitingReview: false, textReply: '', textNoted: false, browserVoice: null, raf: 0, watchdog: 0, log: [], chunks: 0,
     playing: null, outAnalyser: null, outBuf: null, micAnalyser: null, freq: null, turn: null, timings: [], generation: 0, session: 0, request: 0,
     tts: { worker: null, state: 'off', device: null, next: 1, waiting: new Map(), voice: stored(VOICE_PREF, 'bm_george'), progress: {} },
+    engine: 'classic', live: null, liveAudio: null, micBuf: null,
   };
+  const liveWanted = () => stored(ENGINE, 'live') !== 'classic' && Boolean(window.OrionLive && window.RTCPeerConnection);
   const note = (text) => { S.log.push(`${(performance.now() / 1000).toFixed(1)}s ${text}`); if (S.log.length > 40) S.log.shift(); };
   const PREROLL_CHUNKS = 48; // about 1 s kept from before speech is detected, so the first words aren't cut off (even when cutting in)
   const LABELS = { off: 'Voice assistant', starting: 'Starting…', listening: 'Listening', hearing: 'Hearing you', thinking: 'Thinking', speaking: 'Speaking', muted: 'Mic off', review: 'Check the screen', error: 'Try again' };
@@ -241,6 +245,12 @@
     // Voice mode needs a signed-up, confirmed account; otherwise explain instead of starting.
     if (window.AiAccess && !(await window.AiAccess.allow())) return;
     startBtn.disabled = true; setState('starting');
+    if (liveWanted()) {
+      const how = await initLive();
+      if (how !== 'fallback') { startBtn.disabled = false; return; }
+      note('live voice unavailable: using the classic voice');
+      setState('starting');
+    }
     maybeLoadNatural();
     try {
       S.ctx = new AudioContext();
@@ -286,6 +296,11 @@
   }
 
   function end() {
+    if (S.engine === 'live') {
+      const call = S.live; S.live = null; S.engine = 'classic'; S.playing = null;
+      if (call) call.end();
+      if (S.liveAudio) { S.liveAudio.srcObject = null; S.liveAudio = null; }
+    }
     S.active = false; S.session++; S.request++; S.expecting = false; S.awaitingReview = false;
     // Stops a reply still on its way, and any small changes from it not yet applied (they open the review popup instead).
     try { AiAssistant.cancel(); } catch { /* nothing streaming */ }
@@ -295,6 +310,90 @@
     showCaption('');
     setState('off');
     startBtn.focus();
+  }
+
+
+  // ---------- live voice (OpenAI Realtime, see voice-realtime.js) ----------
+  async function liveRequest(action, body) {
+    const { data: { session } } = await client.auth.getSession();
+    if (!session) return { error: 'Please log in again.' };
+    const res = await fetch(`${SUPABASE_URL}/functions/v1/realtime-voice`, {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${session.access_token}`, apikey: SUPABASE_PUBLISHABLE_KEY, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ action, ...body }),
+    });
+    return res.json().catch(() => ({ error: "Orion's live voice isn't available right now.", fallback: true }));
+  }
+
+  // A change Orion asked for: checked by the server, then applied here like a spoken change (with Undo). The result is told
+  // back to Orion in plain words, and it says what happened.
+  async function liveTool(call, labels) {
+    const guard = () => S.active && S.engine === 'live';
+    if (call.name === 'undo_last_change') {
+      const r = await AiAssistant.undoLastVoiceChange(guard);
+      if (r.ok) return `Undone: ${r.summary}.`;
+      return r.reason === 'nothing' ? 'Not done: there is no change from this conversation to undo.' : `Not done: ${r.reason || 'it could not be undone'}.`;
+    }
+    const r = await liveRequest('tool', { name: call.name, arguments: call.arguments, labels });
+    if (r.error) return `Not done: ${r.error}`;
+    const notes = (r.rejected || []).map((x) => `Not done: ${x}`);
+    if (!r.proposals || !r.proposals.length) return notes.join(' ') || 'Not done: that change could not be prepared.';
+    const outcomes = await AiAssistant.applyLive(r.proposals, guard);
+    return [...outcomes.map((o) => (o.outcome === 'applied' ? `Done: ${o.summary}.`
+      : o.outcome === 'review' ? `Waiting on screen for the user to confirm: ${o.summary}.` : `Not done: ${o.summary}. ${o.reason || ''}`)), ...notes].join(' ');
+  }
+
+  // Returns 'ok' (live call running), 'stop' (a message was shown) or 'fallback' (use the classic voice instead).
+  async function initLive() {
+    try {
+      S.ctx = new AudioContext();
+      await S.ctx.resume();
+      S.stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true, channelCount: 1 } });
+    } catch (e) {
+      stopAudio(); startBtn.disabled = false;
+      showCaption(e && e.name === 'NotAllowedError' ? 'Microphone access was blocked. Allow it from the address bar, then press Start again.'
+        : `I couldn't start the microphone (${e && e.message ? e.message : 'unknown error'}).`, 8000);
+      setState('error');
+      return 'stop';
+    }
+    S.source = S.ctx.createMediaStreamSource(S.stream);
+    S.micAnalyser = S.ctx.createAnalyser(); S.micAnalyser.fftSize = 1024; S.source.connect(S.micAnalyser);
+    S.micBuf = new Float32Array(S.micAnalyser.fftSize);
+    S.outAnalyser = S.ctx.createAnalyser(); S.outAnalyser.fftSize = 1024; S.outAnalyser.smoothingTimeConstant = 0.6;
+    S.outBuf = new Float32Array(S.outAnalyser.fftSize);
+    const audio = new Audio(); audio.autoplay = true; S.liveAudio = audio;
+    S.engine = 'live';
+    const call = OrionLive.create({
+      request: liveRequest,
+      onState: (st) => {
+        if (S.engine !== 'live' || !S.active) return;
+        if (S.muted && (st === 'listening' || st === 'hearing')) st = 'muted';
+        S.playing = st === 'speaking' ? true : null;
+        setState(st);
+      },
+      onCaption: (text, final) => { if (S.engine !== 'live') return; showCaption(text); if (final) fadeCaption(4000); },
+      onRemoteStream: (stream) => { audio.srcObject = stream; try { S.ctx.createMediaStreamSource(stream).connect(S.outAnalyser); } catch { /* no level meter */ } },
+      onTool: liveTool,
+      onEnded: (message) => { if (S.engine === 'live' && S.active) { end(); if (message) showCaption(message, 8000); } },
+      log: note,
+    });
+    S.live = call;
+    S.active = true; S.session++; S.muted = false; setMicButton();
+    root.classList.add('is-live'); startBtn.hidden = true; controls.hidden = false; dock();
+    try {
+      await call.start(S.stream, V.greeting(greetingInfo()));
+      return 'ok';
+    } catch (e) {
+      // Not started: undo the live setup.
+      S.live = null; S.engine = 'classic'; S.playing = null; S.liveAudio = null;
+      S.active = false; root.classList.remove('is-live'); startBtn.hidden = false; controls.hidden = true; dock();
+      stopAudio();
+      if (e && e.fallback) return 'fallback';
+      if (e && (e.limit === 'confirm_email' || e.limit === 'signup_required' || e.limit === 'ai_off')) window.AiAccess?.explain(e.limit);
+      showCaption(e && e.message ? e.message : "Orion's live voice isn't available right now.", 8000);
+      setState('error');
+      return 'stop';
+    }
   }
 
   // ---------- listening ----------
@@ -364,6 +463,7 @@
 
   // Done talking: send what was heard so far, right now.
   function finishTurn() {
+    if (S.engine === 'live') { S.live?.done(); return; }
     if (S.state !== 'hearing' || !S.recording) return;
     note('turn ended by the Done button');
     const chunks = S.recording; S.recording = null; S.vad.reset();
@@ -542,7 +642,7 @@
   });
   // A small change made by voice: if it didn't go through, say so (the reply already said what was being done).
   window.addEventListener('ai-change-applied', (e) => {
-    if (!S.active) return;
+    if (!S.active || S.engine === 'live') return;
     if (e.detail.ok && e.detail.noUndo) say("It's done, but I couldn't save an undo for it, so saying undo won't reverse it.", 'listen');
     else if (!e.detail.ok) say(`Sorry, that change didn't go through. ${e.detail.reason || ''}`, 'listen');
   });
@@ -594,6 +694,7 @@
   }
   function setMuted(on) {
     S.muted = on; setMicButton();
+    if (S.engine === 'live') { S.live?.mute(on); setState(on ? 'muted' : 'listening'); return; }
     if (on) { S.recording = null; if (!S.speaking && S.state !== 'thinking') setState('muted'); }
     else if (!S.speaking && S.state !== 'thinking' && !S.awaitingReview) listen();
   }
@@ -603,7 +704,7 @@
   }
   strip.addEventListener('click', (e) => { if (!S.active && !e.target.closest('button')) init(); });
   micBtn.addEventListener('click', () => setMuted(!S.muted));
-  stopBtn.addEventListener('click', () => { S.request++; cancelSpeech(); try { AiAssistant.cancel(); } catch { /* nothing streaming */ } S.expecting = false; S.replyDone = true; fadeCaption(600); afterSpeech(); });
+  stopBtn.addEventListener('click', () => { if (S.engine === 'live') { S.live?.stop(); fadeCaption(600); return; } S.request++; cancelSpeech(); try { AiAssistant.cancel(); } catch { /* nothing streaming */ } S.expecting = false; S.replyDone = true; fadeCaption(600); afterSpeech(); });
   endBtn.addEventListener('click', end);
   doneBtn.addEventListener('click', (e) => { e.stopPropagation(); finishTurn(); });
 
@@ -624,6 +725,13 @@
     naturalRow.append(naturalStatus, naturalSettingsBtn);
     const voiceBody = el('div', 'group-body');
     box.append(el('h2', '', 'Voice Assistant'), voiceBody);
+    const modeLabel = el('label', '', 'Conversation mode'); modeLabel.htmlFor = 'orion-engine';
+    const modeSelect = el('select'); modeSelect.id = 'orion-engine';
+    [['live', 'Live (most natural; you can interrupt any time)'], ['classic', 'Classic']].forEach(([v, t]) => { const o = el('option', '', t); o.value = v; modeSelect.append(o); });
+    modeSelect.value = stored(ENGINE, 'live') === 'classic' ? 'classic' : 'live';
+    modeSelect.addEventListener('change', () => { try { localStorage.setItem(ENGINE, modeSelect.value); } catch { /* storage blocked */ } if (S.active) end(); });
+    const modeNote = el('p', 'muted small', 'Live uses OpenAI\'s realtime voice and counts toward your daily voice time. The natural voice download and voice choice below are for Classic mode.');
+    voiceBody.append(modeLabel, modeSelect, modeNote);
     voiceBody.append(
       el('p', 'muted', "Orion's natural voice sounds much better. It is a one-time download (about 90-300 MB) and then runs on this device. Until then Orion uses your device's built-in voice, or shows replies as text if your device has none. Your microphone audio is turned into text and never stored."),
       naturalRow, label, voiceSelect, off);
@@ -676,6 +784,7 @@
     const dt = Math.min(0.1, lastNow ? (now - lastNow) / 1000 : 0); lastNow = now;
 
     // Your loudness (from just above the room's background, never below -58 dB) and Orion's.
+    if (S.engine === 'live' && S.micAnalyser && S.micBuf) { S.micAnalyser.getFloatTimeDomainData(S.micBuf); S.micDb = V.levelDb(S.micBuf); }
     let you = 0, ai = 0;
     if ((st === 'hearing' || st === 'listening') && S.micAnalyser && !S.muted) {
       const from = Math.max((S.vad ? S.vad.floor : -60) + 6, -58);
@@ -747,12 +856,15 @@
   startLoop();
   // Once the planner has loaded: load the natural voice only if the person chose it and its files are still cached.
   const waitForPlanner = setInterval(() => {
-    if (typeof initialized !== 'undefined' && initialized && !ui.busy) { clearInterval(waitForPlanner); maybeLoadNatural(); }
+    if (typeof initialized !== 'undefined' && initialized && !ui.busy) { clearInterval(waitForPlanner); if (!liveWanted() || window.AiAccess?.state !== 'ok') maybeLoadNatural(); }
   }, 500);
 
   // Read-only diagnostics, for troubleshooting from the browser console (Orion.debug).
   window.Orion = {
     get state() { return S.state; }, get active() { return S.active; }, start: init, end,
+    get engine() { return S.engine; },
+    // Diagnostics: type into a live call as if it had been said.
+    sendText(text) { if (S.engine === 'live' && S.live) S.live.sendText(text); },
     get debug() {
       return { micDb: Math.round(S.micDb), floor: S.vad ? Math.round(S.vad.floor) : null, voiceModel: `${S.tts.state}${S.tts.device ? ' on ' + S.tts.device : ''}`,
         voice: S.tts.voice, backupVoice: S.browserVoice ? S.browserVoice.name : null, timings: S.timings.slice(), log: S.log.slice() };

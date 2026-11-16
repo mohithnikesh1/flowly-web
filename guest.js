@@ -206,8 +206,24 @@
     document.querySelector('.topbar')?.after(banner);
   }
 
+  // The master switch for all AI (sql/15), checked at most every 30 seconds. If it can't be read, Orion stays available.
+  let switchChecked = 0, switchStatus = { enabled: true, message: null };
+  async function aiSwitch() {
+    if (Date.now() - switchChecked < 30000) return switchStatus;
+    try {
+      const { data, error } = await client.rpc('ai_global_status').maybeSingle();
+      if (!error && data) { switchStatus = data; switchChecked = Date.now(); }
+    } catch { /* offline: keep the last answer */ }
+    return switchStatus;
+  }
+  function openAiOff(message) {
+    infoDialog({ title: 'Orion is turned off', copy: message || 'Orion is turned off right now. The rest of your planner works normally.', buttons: [{ label: 'OK', primary: true }] });
+  }
+
   // Called before opening the chat or starting voice mode. Resolves to true if Orion may be used.
   async function allowAi() {
+    const status = await aiSwitch();
+    if (status.enabled === false) { openAiOff(status.message); return false; }
     let state = aiState();
     if (state === 'unconfirmed') { const checked = await refreshUser(); if (checked !== 'error') state = checked; }
     if (state === 'ok') return true;
@@ -217,7 +233,8 @@
   }
   // The server said no (for example the page was open from before): explain, matching its reason.
   function explain(reason) {
-    if (reason === 'signup_required') openSignUpNeeded();
+    if (reason === 'ai_off') { switchChecked = 0; openAiOff(); }
+    else if (reason === 'signup_required') openSignUpNeeded();
     else if (reason === 'confirm_email') openConfirmNeeded();
   }
   window.AiAccess = { allow: allowAi, explain, get state() { return aiState(); } };

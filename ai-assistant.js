@@ -897,5 +897,26 @@
     // Undoes the change Orion made in the latest spoken request. guard: optional "is this still wanted?" check.
     // Resolves to { ok, summary, reason, cancelled }.
     undoLastVoiceChange(guard) { return undoVoiceChange(guard); },
+    // Orion's live voice: applies what the realtime model asked for (already checked by the server). One small change applies
+    // straight away (with Undo, like spoken requests); anything that needs a look first (deletions, a guessed day) opens the
+    // review popup without holding up the conversation. Resolves to [{ outcome: 'applied'|'failed'|'review', summary, reason }].
+    async applyLive(proposals, guard) {
+      const list = (proposals || []).filter(p => p && p.action !== 'undo_last');
+      const firstAuto = list.findIndex(autoApplies);
+      const now = firstAuto >= 0 ? [list[firstAuto]] : [];
+      const later = list.filter((p, i) => i !== firstAuto);
+      const outcomes = [];
+      if (now.length) {
+        const onApplied = (e) => outcomes.push({ outcome: e.detail.ok ? 'applied' : 'failed', summary: e.detail.summary, reason: e.detail.reason || '' });
+        window.addEventListener('ai-change-applied', onApplied);
+        try { await reviewProposals(now, { cancelled: false, isActive: guard || (() => true) }, ''); }
+        finally { window.removeEventListener('ai-change-applied', onApplied); }
+      }
+      if (later.length) {
+        later.forEach(p => outcomes.push({ outcome: 'review', summary: p.summary }));
+        reviewProposals(later, null, '').catch(() => {});
+      }
+      return outcomes;
+    },
   };
 })();
