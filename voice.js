@@ -1,6 +1,6 @@
 /* Orion voice mode (Phase 3). Hands-free conversation with the planner assistant, like a phone voice assistant:
    it listens, answers in a natural voice, and stops talking as soon as you start.
-   Lives in a slim voice strip in the top bar; only Orion's words are shown, as a caption under it.
+   Starts from a button in the top bar; while on, a gold orb floats at the bottom of the page and swells with the voice. Only Orion's words are shown, as a caption above it.
    Off unless switched on for this device: open the app with ?voice=1 (remembered), or ?voice=0 to switch it off.
    Hearing: short clips go to the ai-transcribe Edge Function. Thinking: the existing assistant (ai-chat) in voice mode.
    Changes asked for by voice apply straight away, one per turn (with Undo, and "undo" by voice): moves, check-ins, new
@@ -71,7 +71,7 @@
   const core = el('span', 'orion-core'); core.setAttribute('aria-hidden', 'true');
   const name = el('span', 'orion-name', 'ORION');
   const canvas = el('canvas', 'orion-wave'); canvas.setAttribute('aria-hidden', 'true');
-  const stateText = el('span', 'orion-state', LABELS.off); stateText.setAttribute('role', 'status');
+  const stateText = el('span', 'orion-state sr-only', LABELS.off); stateText.setAttribute('role', 'status');
   const startBtn = el('button', 'orion-start'); startBtn.type = 'button';
   // A gold badge with three voice bars (Flowly's rounded square), then the label. Fixed markup, no user content.
   startBtn.innerHTML = '<span class="orion-start-icon" aria-hidden="true"><i></i><i></i><i></i></span><span class="orion-start-label">Talk to Orion</span>';
@@ -88,7 +88,10 @@
   const caption = el('div', 'orion-caption'); const captionText = el('p'); caption.append(captionText);
   caption.setAttribute('aria-live', 'polite');
   root.append(strip, caption);
-  const goHome = () => topbar.insertBefore(root, topbar.querySelector('.actions'));
+  const goHome = () => {
+    if (root.classList.contains('is-live')) { if (root.parentElement !== document.body) document.body.append(root); }
+    else if (root.parentElement !== topbar) topbar.insertBefore(root, topbar.querySelector('.actions'));
+  };
   goHome();
   // Native modal dialogs make everything outside them inert, and the phone chat sheet covers the toolbar, so the voice
   // controls follow the top-most open surface (so the microphone can always be muted or ended).
@@ -109,17 +112,20 @@
     const top = modalStack[modalStack.length - 1];
     const panel = document.getElementById('ai-panel');
     const coversToolbar = typeof matchMedia === 'function' && matchMedia('(max-width: 1279px)').matches;
+    // Only a live session follows dialogs (so Mute and End stay reachable); the Talk to Orion button stays in the top bar.
+    const live = root.classList.contains('is-live');
     let target = null;
-    if (top) target = dockTarget(top);
-    else if (panel && !panel.hidden && coversToolbar) target = panel.querySelector('.ai-panel-header');
+    if (live && top) target = dockTarget(top);
+    else if (live && panel && !panel.hidden && coversToolbar) target = panel.querySelector('.ai-panel-header');
     const focused = root.contains(document.activeElement) ? document.activeElement : null;
     if (target) {
       if (root.parentElement !== target) {
         const close = target.querySelector(':scope > button.icon-button');
         if (close) target.insertBefore(root, close); else target.append(root);
       }
-    } else if (root.parentElement !== topbar) goHome();
+    } else goHome();
     root.classList.toggle('is-docked', Boolean(target));
+    document.documentElement.classList.toggle('orion-floating', root.classList.contains('is-live') && !target);
     if (focused && document.activeElement !== focused) focused.focus();
   }
   let docking = true;
@@ -140,6 +146,7 @@
     clearTimeout(S.longTurnTimer);
     // A long turn in a noisy place: point out that tapping Done sends it now.
     if (state === 'hearing') S.longTurnTimer = setTimeout(() => { if (S.state === 'hearing') showCaption('Still listening. Tap Done when you have finished.', 5000); }, 9000);
+    if (state === 'review') showCaption('Have a look at the changes on screen, then approve or dismiss them.');
     if (reducedMotion()) draw(performance.now());
   }
   let captionTimer = 0;
@@ -231,6 +238,8 @@
   // ---------- starting and stopping ----------
   async function init() {
     if (S.active || S.state === 'starting') return;
+    // Voice mode needs a signed-up, confirmed account; otherwise explain instead of starting.
+    if (window.AiAccess && !(await window.AiAccess.allow())) return;
     startBtn.disabled = true; setState('starting');
     maybeLoadNatural();
     try {
@@ -245,7 +254,7 @@
       S.node.port.onmessage = (e) => onSamples(e.data);
       S.outAnalyser = S.ctx.createAnalyser(); S.outAnalyser.fftSize = 1024; S.outAnalyser.smoothingTimeConstant = 0.6; S.outAnalyser.connect(S.ctx.destination);
       S.micAnalyser = S.ctx.createAnalyser(); S.micAnalyser.fftSize = 1024; S.micAnalyser.smoothingTimeConstant = 0.6; S.source.connect(S.micAnalyser);
-      S.outBuf = new Float32Array(S.outAnalyser.fftSize); S.freq = new Uint8Array(S.outAnalyser.frequencyBinCount);
+      S.outBuf = new Float32Array(S.outAnalyser.fftSize);
       S.rate = S.ctx.sampleRate;
       S.vad = V.createVad();
       // Stricter detector used while Orion talks: needs a clear, sustained voice before it interrupts.
@@ -257,7 +266,7 @@
     }
     startBtn.disabled = false;
     S.active = true; S.session++; S.muted = false; setMicButton();
-    root.classList.add('is-live'); startBtn.hidden = true; controls.hidden = false;
+    root.classList.add('is-live'); startBtn.hidden = true; controls.hidden = false; dock();
     chooseBrowserVoice();
     // Greet with the natural voice if it's already cached; otherwise don't keep the user waiting.
     const t0 = performance.now();
@@ -282,7 +291,7 @@
     try { AiAssistant.cancel(); } catch { /* nothing streaming */ }
     cancelSpeech();
     stopAudio();
-    root.classList.remove('is-live'); startBtn.hidden = false; controls.hidden = true;
+    root.classList.remove('is-live'); startBtn.hidden = false; controls.hidden = true; dock();
     showCaption('');
     setState('off');
     startBtn.focus();
@@ -383,6 +392,7 @@
       if (!res.ok) {
         say(data.error || "I couldn't hear that clearly. Please try again.", data.limit ? 'mute' : 'listen');
         if (/^guest/.test(String(data.limit || ''))) window.GuestUpgrade?.open(); // out of free messages: offer to save the planner
+        else if (data.limit === 'signup_required' || data.limit === 'confirm_email') window.AiAccess?.explain(data.limit);
         return;
       }
       const text = String(data.text || '').trim();
@@ -626,7 +636,7 @@
     off.addEventListener('click', () => {
       try { localStorage.setItem(FLAG, 'off'); } catch { /* storage blocked */ }
       if (S.active) end();
-      stopDocking(); stopLoop(); root.remove(); box.remove();
+      stopDocking(); stopLoop(); root.remove(); box.remove(); document.documentElement.classList.remove('orion-floating');
     });
   }
 
@@ -643,76 +653,96 @@
   }
 
   // ---------- the moving voice display ----------
-  // A mirrored equalizer: it follows the real sound of Orion's voice while it speaks and your voice while you talk,
-  // sweeps gently while thinking, and breathes quietly while waiting.
+  // One round orb, no status words. Inside, soft light flows slowly. It swells with your voice while you talk. While Orion
+  // talks, the light inside flows a little faster (subtle) and gold waves ripple out around it with its voice (obvious).
   const reducedMotion = () => document.documentElement.classList.contains('reduce-motion') || (typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches);
-  const BARS = 24;
-  // Same colours as the strip's glow in style.css.
-  const TONES = { listening: '201,152,20', speaking: '201,152,20', hearing: '201,152,20', thinking: '110,110,115', starting: '110,110,115', muted: '142,142,147', off: '142,142,147', error: '215,0,21', review: '201,52,0' };
-  const bars = new Float32Array(BARS);
-  let level = 0;
+  // Colours: the orb's base from top to bottom, then the lights that drift inside it, then the glow (r,g,b).
+  const ORB = {
+    gold: { base: ['#F4C542', '#EFB534', '#E8A92E'], lights: ['255,246,220', '201,112,6', '255,214,92', '240,140,84'], glow: '232,170,40' },
+    grey: { base: ['#C9C9D0', '#BDBDC5', '#B2B2BA'], lights: ['250,250,252', '120,120,130', '215,215,222', '160,160,170'], glow: '150,150,160' },
+    red: { base: ['#EE7A68', '#E56A57', '#DB5E4B'], lights: ['255,236,230', '160,35,20', '250,150,120', '235,95,70'], glow: '215,69,51' },
+  };
+  let userLevel = 0, aiLevel = 0, flow = 0, lastNow = 0, lastRing = 0;
+  const rings = [];
+  const clamp = (x) => Math.max(0, Math.min(1, x));
 
-  // Average loudness (0..1) of each bar's slice of the voice range, from an analyser.
-  function spectrum(analyser, out) {
-    analyser.getByteFrequencyData(S.freq);
-    const binHz = S.rate / analyser.fftSize, lo = 90, hi = 5000;
-    for (let i = 0; i < BARS; i++) {
-      // Bars are mirrored from the middle, so low notes sit in the centre.
-      const k = Math.abs(i - (BARS - 1) / 2) / ((BARS - 1) / 2);
-      const f0 = lo * Math.pow(hi / lo, k * 0.9), f1 = lo * Math.pow(hi / lo, Math.min(1, k * 0.9 + 0.12));
-      let sum = 0, n = 0;
-      for (let b = Math.max(1, Math.floor(f0 / binHz)); b <= Math.ceil(f1 / binHz) && b < S.freq.length; b++) { sum += S.freq[b]; n++; }
-      out[i] = n ? Math.max(0, (sum / n - 70) / 150) : 0;
-    }
-  }
-
-  const target = new Float32Array(BARS);
   function draw(now) {
     const rect = canvas.getBoundingClientRect();
     if (!rect.width || !rect.height) return;
-    const dpr = Math.min(2, window.devicePixelRatio || 1), w = Math.round(rect.width * dpr), h = Math.round(rect.height * dpr);
+    // Drawn at 2-3x the screen's pixels, so the edge and the glow stay smooth even when it grows.
+    const dpr = Math.min(3, Math.max(2, (window.devicePixelRatio || 1) * 1.5)), w = Math.round(rect.width * dpr), h = Math.round(rect.height * dpr);
     if (canvas.width !== w || canvas.height !== h) { canvas.width = w; canvas.height = h; }
-    const g = canvas.getContext('2d'), t = reducedMotion() ? 0 : now / 1000, st = S.state;
+    const g = canvas.getContext('2d'), still = reducedMotion(), st = S.state;
+    const dt = Math.min(0.1, lastNow ? (now - lastNow) / 1000 : 0); lastNow = now;
 
-    if (st === 'speaking' && S.playing && S.outAnalyser) spectrum(S.outAnalyser, target);
-    else if ((st === 'hearing' || st === 'listening') && S.micAnalyser && !S.muted) {
-      spectrum(S.micAnalyser, target);
-      const gate = st === 'hearing' ? 1 : 0.45; // quieter while only listening for you
-      for (let i = 0; i < BARS; i++) target[i] *= gate;
-    } else {
-      for (let i = 0; i < BARS; i++) {
-        const x = i / (BARS - 1);
-        if (st === 'speaking') target[i] = (0.25 + 0.5 * S.pulse) * (0.5 + 0.5 * Math.sin(i * 1.3 + t * 9)); // backup voice: no audio to read
-        else if (st === 'thinking' || st === 'starting') target[i] = 0.08 + 0.42 * Math.exp(-Math.pow((x - (0.5 + 0.5 * Math.sin(t * 2.4))) * 5, 2));
-        else target[i] = 0.04 + 0.03 * (0.5 + 0.5 * Math.sin(t * 1.6 - Math.abs(x - 0.5) * 6));
-      }
+    // Your loudness (from just above the room's background, never below -58 dB) and Orion's.
+    let you = 0, ai = 0;
+    if ((st === 'hearing' || st === 'listening') && S.micAnalyser && !S.muted) {
+      const from = Math.max((S.vad ? S.vad.floor : -60) + 6, -58);
+      you = clamp((S.micDb - from) / 40) * (st === 'listening' ? 0.7 : 1);
+    } else if (st === 'speaking') {
+      ai = S.playing && S.outAnalyser ? clamp((outputLevel() + 48) / 30) : (0.35 + 0.45 * S.pulse) * (0.75 + 0.25 * Math.sin(now / 140)); // backup voice: no audio to read
     }
     S.pulse *= 0.92;
-    let sum = 0;
-    for (let i = 0; i < BARS; i++) {
-      const v = Math.min(1, target[i]);
-      bars[i] += (v - bars[i]) * (v > bars[i] ? 0.55 : 0.14); // quick to rise, slow to fall
-      sum += bars[i];
-    }
-    level += (Math.min(1, sum / BARS * 2.2) - level) * 0.2;
-    root.style.setProperty('--level', level.toFixed(3));
+    const ease = (cur, to, up, down) => cur + (to - cur) * (still ? 0.08 : to > cur ? up : down);
+    userLevel = ease(userLevel, you, 0.35, 0.1);
+    aiLevel = ease(aiLevel, ai, 0.3, 0.08);
+    root.style.setProperty('--level', Math.max(userLevel, aiLevel).toFixed(3));
+
+    const pal = st === 'error' ? ORB.red : (st === 'muted' || st === 'off') ? ORB.grey : ORB.gold;
+    const quiet = st === 'muted' || st === 'off' || st === 'error';
+    const busy = st === 'thinking' || st === 'starting';
+    // The light inside flows slowly, a little faster while Orion works on an answer or talks.
+    if (!still) flow += dt * (quiet ? 0.12 : 0.28 + (busy ? 0.35 : 0) + aiLevel * 0.9 + userLevel * 0.3);
+    const size = Math.min(w, h), cx = w / 2, cy = h / 2;
+    const breathe = still || quiet ? 0 : 0.006 * Math.sin(now / 1000 * 1.6);
+    const R = size * ((quiet ? 0.18 : 0.2) + breathe + 0.075 * userLevel + 0.015 * aiLevel);
 
     g.clearRect(0, 0, w, h);
-    const gap = w / BARS, bw = Math.max(dpr * 1.5, gap * 0.42), mid = h / 2, maxH = h * 0.92;
-    const tone = TONES[st] || TONES.listening;
-    const grad = g.createLinearGradient(0, 0, w, 0);
-    grad.addColorStop(0, `rgba(${tone},0.35)`); grad.addColorStop(0.5, 'rgba(127,216,255,0.95)'); grad.addColorStop(1, `rgba(${tone},0.35)`);
-    g.fillStyle = grad;
-    g.shadowColor = `rgba(${tone},0.8)`; g.shadowBlur = 6 * dpr * level;
-    for (let i = 0; i < BARS; i++) {
-      const bh = Math.max(dpr * 2, bars[i] * maxH), x = i * gap + (gap - bw) / 2;
-      g.beginPath();
-      if (g.roundRect) g.roundRect(x, mid - bh / 2, bw, bh, bw / 2); else g.rect(x, mid - bh / 2, bw, bh);
-      g.fill();
+
+    // Outside: a soft glow, and waves rippling out while Orion talks.
+    const glowR = R * (1.18 + 0.3 * Math.max(userLevel, aiLevel));
+    const halo = g.createRadialGradient(cx, cy, R * 0.9, cx, cy, glowR);
+    halo.addColorStop(0, `rgba(${pal.glow},${quiet ? 0.12 : 0.22 + 0.25 * Math.max(userLevel, aiLevel)})`); halo.addColorStop(1, `rgba(${pal.glow},0)`);
+    g.fillStyle = halo; g.beginPath(); g.arc(cx, cy, glowR, 0, Math.PI * 2); g.fill();
+    if (!still && st === 'speaking' && aiLevel > 0.12 && now - lastRing > 520 - 260 * aiLevel) { rings.push({ born: now, strength: 0.4 + 0.6 * aiLevel }); lastRing = now; }
+    const LIFE = 1700;
+    for (let i = rings.length - 1; i >= 0; i--) {
+      const age = (now - rings[i].born) / LIFE;
+      if (age >= 1 || still) { rings.splice(i, 1); continue; }
+      const k = 1 - Math.pow(1 - age, 2.2); // fast out, then gliding
+      g.beginPath(); g.arc(cx, cy, R * (1.04 + 0.95 * k), 0, Math.PI * 2);
+      g.strokeStyle = `rgba(${pal.glow},${(rings[i].strength * 0.8 * Math.pow(1 - age, 1.5)).toFixed(3)})`;
+      g.lineWidth = size * 0.016 * (1 - age * 0.6);
+      g.stroke();
     }
+
+    // Inside: a clean circle filled with slowly flowing light.
+    g.save();
+    g.beginPath(); g.arc(cx, cy, R, 0, Math.PI * 2); g.clip();
+    const base = g.createRadialGradient(cx, cy, 0, cx, cy, R);
+    base.addColorStop(0, pal.base[0]); base.addColorStop(0.7, pal.base[1]); base.addColorStop(1, pal.base[2]);
+    g.fillStyle = base; g.fillRect(cx - R, cy - R, R * 2, R * 2);
+    // Four soft lights drift on slow, different paths, so the inside never repeats exactly.
+    const paths = [[0.9, 1.3, 0.0, 0.7], [1.1, 0.7, 2.1, 0.8], [0.6, 1.0, 4.2, 0.75], [1.3, 0.9, 1.0, 0.65]];
+    for (let i = 0; i < 4; i++) {
+      const [fx, fy, ph, rad] = paths[i];
+      const x = cx + R * 0.6 * Math.sin(flow * fx + ph), y = cy + R * 0.6 * Math.cos(flow * fy + ph * 1.3);
+      const lr = R * rad * (1 + 0.15 * Math.sin(flow * 1.7 + i));
+      const light = g.createRadialGradient(x, y, 0, x, y, lr);
+      const a = [0.8, 0.55, 0.6, 0.45][i];
+      light.addColorStop(0, `rgba(${pal.lights[i]},${a})`); light.addColorStop(1, `rgba(${pal.lights[i]},0)`);
+      g.fillStyle = light; g.fillRect(cx - R, cy - R, R * 2, R * 2);
+    }
+    // A thin light along the rim gives it depth without a shiny "egg" highlight.
+    g.restore();
+    g.beginPath(); g.arc(cx, cy, R - size * 0.002, 0, Math.PI * 2);
+    g.strokeStyle = `rgba(${pal.glow},0.35)`; g.lineWidth = size * 0.004; g.stroke();
   }
   function loop(now) { S.raf = requestAnimationFrame(loop); if (!document.hidden) draw(now); }
-  function startLoop() { if (!S.raf && !reducedMotion()) S.raf = requestAnimationFrame(loop); else draw(performance.now()); }
+  // Always running (it does nothing while the orb is hidden). With Reduce motion the orb still grows with the voice,
+  // which tells you Orion hears you, but without the ripple, breathing or drifting light.
+  function startLoop() { if (!S.raf) S.raf = requestAnimationFrame(loop); }
   function stopLoop() { if (S.raf) cancelAnimationFrame(S.raf); S.raf = 0; }
   startLoop();
   // Once the planner has loaded: load the natural voice only if the person chose it and its files are still cached.

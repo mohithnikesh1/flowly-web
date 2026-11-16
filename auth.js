@@ -1,5 +1,7 @@
 'use strict';
-// Sign-in page: log in, create an account (email confirmation), or try the planner as a guest (anonymous account).
+// Sign-in page: log in, create an account, or try the planner as a guest (anonymous account).
+// Create Account starts a planner straight away: a guest account with the email attached and waiting for confirmation.
+// The link in the email makes it a full account (the person then chooses a password) and unlocks Orion, the AI assistant.
 // Guests can add their email later from inside the app; their planner stays with them (same account).
 const supabaseClient = supabase.createClient(SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY);
 const byId = (id) => document.getElementById(id);
@@ -9,6 +11,8 @@ const submitButton = byId('auth-submit');
 const guestButton = byId('try-guest');
 const passwordInput = byId('password');
 const APP_URL = new URL('app.html', location.href).href;
+const UPGRADED_URL = new URL('app.html?upgraded=1', location.href).href;
+const passwordLabel = document.querySelector('label[for="password"]');
 let mode = 'login';
 let busy = false;
 
@@ -64,6 +68,8 @@ function friendly(error) {
   if (/captcha/i.test(text)) return 'The security check failed. Please try again.';
   if (/email not confirmed/i.test(text)) return 'Please confirm your email first: open the link we sent you.';
   if (/invalid login credentials/i.test(text)) return "That email and password don't match.";
+  if (/already.*(registered|exists)|in use/i.test(text)) return 'That email already has an account. Log in instead.';
+  if (/email rate limit/i.test(text)) return 'Flowly has sent a lot of emails in the last hour. Please try again later.';
   if (/rate limit|too many/i.test(text)) return 'Too many attempts. Please wait a minute and try again.';
   return text || 'Something went wrong. Please try again.';
 }
@@ -95,7 +101,10 @@ function setMode(next) {
   byId('tab-signup').tabIndex = signup ? 0 : -1;
   loginForm.setAttribute('aria-labelledby', signup ? 'tab-signup' : 'tab-login');
   byId('auth-title').textContent = signup ? 'Create an account' : 'Log in';
-  byId('auth-subtitle').textContent = signup ? 'Free. We’ll send a link to confirm your email.' : 'Welcome back.';
+  byId('auth-subtitle').textContent = signup ? 'Free. Start right away: we’ll email you a link to confirm your account, then you’ll choose a password.' : 'Welcome back.';
+  // A password is chosen after the email is confirmed (Supabase only allows it then), so sign-up asks for the email only.
+  passwordInput.hidden = signup; passwordLabel.hidden = signup; passwordInput.required = !signup; passwordInput.disabled = signup;
+  forgotButton.hidden = signup;
   submitButton.textContent = signup ? 'Create Account' : 'Log In';
   passwordInput.autocomplete = signup ? 'new-password' : 'current-password';
   passwordInput.minLength = signup ? 8 : 0;
@@ -120,19 +129,34 @@ async function login() {
 }
 async function signup() {
   const email = byId('email').value.trim();
-  if (passwordInput.value.length < 8) throw new Error('Use at least 8 characters for your password.');
-  const { data, error } = await supabaseClient.auth.signUp({
-    email, password: passwordInput.value, options: { ...captchaOptions(), emailRedirectTo: APP_URL },
-  });
+  if (!email) throw new Error('Enter your email.');
+  // Start the planner now, then attach the email: Supabase sends a confirmation link (it comes back to app.html?upgraded=1).
+  const { error } = await supabaseClient.auth.signInAnonymously({ options: captchaOptions() });
   if (error) throw error;
-  if (data.session) { window.location.replace(APP_URL); return; }
-  showMessage(`Almost there: we sent a confirmation link to ${email}. Open it to finish creating your account.`, true);
+  const { error: emailError } = await supabaseClient.auth.updateUser({ email, data: { needs_password: true } }, { emailRedirectTo: UPGRADED_URL });
+  if (emailError) {
+    // The email already has an account: log out of the new planner and say so.
+    if (/already.*(registered|exists)|in use/i.test(emailError.message)) { await supabaseClient.auth.signOut().catch(() => {}); throw emailError; }
+    // Anything else (often Supabase's hourly email limit): keep the new planner as a guest and explain in the app.
+    try { sessionStorage.setItem('gp-signup-note', `Your planner is ready, but the confirmation email to ${email} couldn't be sent just now. ${friendly(emailError)} Use Sign Up in the banner to send it again; everything you add meanwhile is kept.`); } catch { /* storage blocked */ }
+  }
+  window.location.replace(APP_URL);
 }
 async function guest() {
   const { error } = await supabaseClient.auth.signInAnonymously({ options: captchaOptions() });
   if (error) throw error;
   window.location.replace(APP_URL);
 }
+
+const forgotButton = byId('forgot-password');
+async function forgot() {
+  const email = byId('email').value.trim();
+  if (!email) throw new Error('Enter your email first, then choose Forgot Password.');
+  const { error } = await supabaseClient.auth.resetPasswordForEmail(email, { redirectTo: new URL('app.html?reset=1', location.href).href, ...captchaOptions() });
+  if (error) throw error;
+  showMessage(`If there's an account for ${email}, we sent a link to choose a new password.`, true);
+}
+forgotButton.addEventListener('click', () => run('Sending…', forgot));
 
 loginForm.addEventListener('submit', (event) => {
   event.preventDefault();

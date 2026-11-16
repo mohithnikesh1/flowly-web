@@ -711,7 +711,9 @@
   }
 
   let syncOverlay = () => {};
-  function togglePanel() {
+  async function togglePanel() {
+    // Orion needs a signed-up, confirmed account; otherwise explain instead of opening.
+    if (!panelOpen && window.AiAccess && !(await window.AiAccess.allow())) return;
     panelOpen = !panelOpen;
     document.getElementById('ai-panel').hidden = !panelOpen;
     document.body.classList.toggle('ai-open', panelOpen);
@@ -800,6 +802,7 @@
         addPlainMessage('assistant', finalText);
         // A guest who has used their free messages: offer to save their planner as an account right away.
         if (/^guest/.test(String(data?.limit || ''))) window.GuestUpgrade?.open();
+        else if (data?.limit === 'signup_required' || data?.limit === 'confirm_email') window.AiAccess?.explain(data.limit);
       } else if (response.ok && response.body) {
         statusEl.textContent = '';
         const bubble = createAssistantBubble();

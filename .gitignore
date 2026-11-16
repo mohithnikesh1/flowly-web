@@ -1,3 +1,6 @@
 
 Claude outputs/
 supabase/functions/old-ai-chat/
+
+# Supabase CLI working files
+supabase/.temp/

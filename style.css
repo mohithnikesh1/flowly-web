@@ -879,3 +879,28 @@ input:not([type=checkbox]):not([type=radio]):not([type=range]),select,textarea{f
 /* Orion: the Done button while it hears you (gold: the one action that matters in that moment). */
 .orion-controls .orion-done{background:var(--accent-fill);color:var(--on-accent)}
 .orion-controls .orion-done:hover{background:var(--accent-hover);color:var(--on-accent)}
+
+/* ---------- Orion: a floating orb while a voice session is on ---------- */
+:root{--orion-stage:208px}
+.orion.is-live:not(.is-docked){position:fixed;z-index:65;left:calc(50% + var(--sidebar) / 2);bottom:calc(20px + env(safe-area-inset-bottom));transform:translateX(-50%);width:max-content;margin:0;pointer-events:none}
+.orion.is-live:not(.is-docked) .orion-strip{flex-direction:column;justify-content:center;gap:4px;min-height:0;padding:0;background:transparent}
+.orion.is-live:not(.is-docked) .orion-wave{display:block;width:220px;height:220px;margin:-48px 0 -38px}
+.orion.is-live:not(.is-docked) .orion-controls{pointer-events:auto;gap:6px;padding:6px;border-radius:var(--r-full);background:var(--surface);box-shadow:var(--shadow-pop)}
+.orion.is-live:not(.is-docked) .orion-controls button{width:44px;min-width:44px;min-height:44px}
+.orion.is-live:not(.is-docked) .orion-controls .orion-done{background:var(--accent-fill);color:var(--on-accent)}
+.orion.is-live:not(.is-docked) .orion-caption{position:absolute;top:auto;right:auto;bottom:calc(100% + 2px);left:50%;transform:translateX(-50%);width:max-content;max-width:min(440px,calc(100vw - 32px));text-align:center}
+.orion.is-docked .orion-wave{width:44px;height:44px;margin:-4px -4px}
+html.orion-floating #page-status{bottom:calc(var(--orion-stage) + 28px)}
+html.orion-floating .celebration{bottom:calc(var(--orion-stage) + 84px)}
+html.orion-floating .workspace{padding-bottom:calc(var(--orion-stage) + 48px)}
+@media (max-width:680px){
+  :root{--orion-stage:188px}
+  .orion.is-live:not(.is-docked){left:50%;bottom:calc(64px + env(safe-area-inset-bottom))}
+  .orion.is-live:not(.is-docked) .orion-wave{width:190px;height:190px;margin:-42px 0 -32px}
+  html.orion-floating #page-status{bottom:calc(64px + var(--orion-stage) + 16px + env(safe-area-inset-bottom))}
+  html.orion-floating .celebration{bottom:calc(64px + var(--orion-stage) + 72px + env(safe-area-inset-bottom))}
+  html.orion-floating .workspace{padding-bottom:calc(96px + var(--orion-stage) + env(safe-area-inset-bottom))}
+}
+
+/* Login: Forgot Password sits quietly under the main button. */
+#login-form .forgot-button{width:auto;min-height:36px;margin:8px auto 0;display:block;font-size:var(--fs-subhead)}
