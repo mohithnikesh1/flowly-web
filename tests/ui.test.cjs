@@ -20,7 +20,7 @@ class Element {
   querySelectorAll(selector){return this.descendants().filter(n=>selector==='[data-view]'?Boolean(n.dataset.view):selector==='[data-page]'?Boolean(n.dataset.page):selector==='[data-icon]'?Boolean(n.dataset.icon):selector.startsWith('.')?n.className.split(' ').includes(selector.slice(1)):selector.startsWith('#')?n.id===selector.slice(1):selector==='button'?n.tagName==='BUTTON':n.tagName===selector.toUpperCase());}
   querySelector(s){return this.querySelectorAll(s)[0]||null;}
 }
-async function createUI(preview=false,guest=false){
+async function createUI(preview=false,guest=false,tier=null){
   const fixture=setup(),{client,date,uid}=fixture;
   // A guest (anonymous "Try it" account) has no email.
   if(guest)client.auth.getSession=async()=>({data:{session:{user:{id:uid,email:null,is_anonymous:true}}},error:null});client.tables.tasks[0].title='Review circuit notes';
@@ -41,8 +41,8 @@ async function createUI(preview=false,guest=false){
     constructor(form){this.fields=form.descendants().filter(n=>n.name&&['INPUT','SELECT','TEXTAREA'].includes(n.tagName)&&(!n.disabled)&&(n.type!=='checkbox'||n.checked));}
     *[Symbol.iterator](){for(const n of this.fields)yield[n.name,String(n.value)];}getAll(name){return this.fields.filter(n=>n.name===name).map(n=>String(n.value));}
   }
-  const context=vm.createContext({document,console,Intl,Date,Map,Set,Array,Object,Number,String,Boolean,Math,Error,Promise,FormData:MockFormData,setTimeout:()=>0,clearTimeout(){},setInterval:()=>0,supabase:{createClient:()=>client},SUPABASE_URL:'https://example.invalid',SUPABASE_PUBLISHABLE_KEY:'sb_publishable_fixture',location:{replace(){}},confirm:()=>true});
-  for(const file of ['planner-core.js',preview?'preview-data.js':'planner-data.js','app.js'])vm.runInContext(fs.readFileSync(require('node:path').join(__dirname,'..',file),'utf8'),context,{filename:file});
+  const context=vm.createContext({document,console,Intl,Date,Map,Set,Array,Object,Number,String,Boolean,Math,Error,Promise,FormData:MockFormData,setTimeout:()=>0,clearTimeout(){},setInterval:()=>0,supabase:{createClient:()=>client},SUPABASE_URL:'https://example.invalid',SUPABASE_PUBLISHABLE_KEY:'sb_publishable_fixture',location:{replace(){}},confirm:()=>true,...(tier?{localStorage:{store:tier==='auto'?{}:{'flowly-tier-choice':tier},getItem(k){return this.store[k]??null;},setItem(k,v){this.store[k]=String(v);},removeItem(k){delete this.store[k];}}}:{})});
+  for(const file of ['planner-core.js',...(tier?['planner-tier.js','planner-rank.js']:[]),preview?'preview-data.js':'planner-data.js','app.js'])vm.runInContext(fs.readFileSync(require('node:path').join(__dirname,'..',file),'utf8'),context,{filename:file});
   for(let i=0;i<100;i++){if(vm.runInContext('initialized',context))break;await new Promise(r=>setTimeout(r,1));}
   assert.equal(vm.runInContext('initialized',context),true,ids['startup-message'].textContent);
   return{...fixture,context,document,ids,tabs,body};
@@ -211,3 +211,112 @@ test('sample preview initializes without Supabase and supports complete/undo',as
 });
 
 test('a guest account (no email) opens the planner and is shown as Guest',async()=>{const u=await createUI(false,true);assert.equal(u.ids.planner.hidden,false);assert.equal(u.ids['account-name'].textContent,'Guest');assert.match(u.ids['settings-email'].textContent,/Guest account/);});
+
+// ---------- Today adapts to how the person has been doing ----------
+const tierCard=u=>u.ids['tier-card'],cardButton=(u,text)=>tierCard(u).querySelectorAll('button').find(b=>b.textContent.includes(text));
+test('without the tier rules loaded (the preview) Today is unchanged and the card stays hidden',async()=>{const u=await createUI();assert.equal(tierCard(u).hidden,true);assert.equal(u.ids['planning-view'].getAttribute('data-look'),undefined);});
+test('each look draws its own card, only on Today',async()=>{
+  const steady=await createUI(false,false,'steady');assert.equal(tierCard(steady).hidden,false);assert.equal(steady.ids['planning-view'].getAttribute('data-look'),'steady');assert.match(tierCard(steady).textContent,/You’re (on a roll|doing well)\./);
+  const building=await createUI(false,false,'building');assert.match(tierCard(building).textContent,/You’re getting there\./);assert.ok(tierCard(building).querySelector('.tier-chart'));assert.equal(tierCard(building).querySelectorAll('.tier-col').length,7);
+  const calm=await createUI(false,false,'restart');assert.equal(calm.ids['planning-view'].getAttribute('data-look'),'restart');assert.equal(calm.ids['planning-view'].getAttribute('data-plan'),'closed');assert.match(tierCard(calm).textContent,/It’s okay\. Today is a fresh start\./);
+  // Other pages and other days are never restyled.
+  vm.runInContext("setPage('goals')",calm.context);assert.equal(tierCard(calm).hidden,true);assert.equal(calm.ids['planning-view'].getAttribute('data-look'),undefined);
+  vm.runInContext("setPage('calendar')",calm.context);assert.equal(tierCard(calm).hidden,true);assert.equal(calm.ids['planning-view'].getAttribute('data-plan'),undefined);
+  vm.runInContext("setPage('today')",calm.context);assert.equal(tierCard(calm).hidden,false);
+});
+test('automatic: a brand-new account gets the gentle start, and the look is kept for the day',async()=>{
+  const u=await createUI(false,false,'auto');assert.equal(vm.runInContext('tierInfo.tier',u.context),'new');assert.equal(u.ids['planning-view'].getAttribute('data-look'),'restart');assert.match(tierCard(u).textContent,/Welcome\. Let’s start small\./);
+  assert.deepEqual(JSON.parse(vm.runInContext("localStorage.getItem('flowly-tier:user1')",u.context)),{date:u.date,tier:'new'});
+});
+test('fresh start: one tap saves a clean check-in, the next thing is offered, and nothing is completed by starting',async()=>{
+  const u=await createUI(false,false,'restart');
+  // The check-in comes first, with the honest alternatives beside it.
+  assert.match(tierCard(u).textContent,/Avoid scrolling/);assert.ok(cardButton(u,'It was hard'));assert.ok(cardButton(u,'I slipped'));
+  await cardButton(u,'I stayed on track today').click();
+  assert.equal(u.client.tables.avoidance_checkins.at(-1).status,'clean');assert.equal(u.client.tables.avoidance_checkins.at(-1).checkin_date,u.date);
+  // Then today's pending task, as one small thing.
+  assert.match(tierCard(u).textContent,/Review circuit notes/);
+  const occ=u.client.tables.task_occurrences.find(o=>o.scheduled_date===u.date);
+  await cardButton(u,'Mark It Done').click();assert.equal(u.client.tables.task_occurrences.find(o=>o.id===occ.id).status,'completed');
+  assert.match(tierCard(u).textContent,/That’s today’s step\. Well done\./);assert.match(tierCard(u).textContent,/1 task done today · checked in/);
+});
+test('fresh start: "I slipped" opens the normal check-in form and is thanked, not congratulated',async()=>{
+  const u=await createUI(false,false,'restart');
+  await cardButton(u,'I slipped').click();assert.equal(u.ids['editor-dialog'].open,true);assert.equal(u.document.getElementById('field-status').value,'relapse');
+  await u.ids['editor-form'].fire('submit');assert.equal(u.client.tables.avoidance_checkins.at(-1).status,'relapse');
+  u.client.tables.task_occurrences.filter(o=>o.scheduled_date===u.date).forEach(o=>{o.status='skipped';});await vm.runInContext('refresh()',u.context);
+  assert.match(tierCard(u).textContent,/Thanks for being honest\. Tomorrow is a new day\./);assert.doesNotMatch(tierCard(u).textContent,/Well done/);
+});
+test('fresh start: an earlier task is only moved to today by "Start With This", and earlier tasks stay reachable',async()=>{
+  const u=await createUI(false,false,'restart'),C2=require('../planner-core.js');
+  u.client.tables.goals=u.client.tables.goals.filter(g=>g.id!=='g2'); // no check-in due
+  u.client.tables.task_occurrences.filter(o=>o.scheduled_date===u.date).forEach(o=>{o.status='skipped';});
+  await vm.runInContext('refresh()',u.context);
+  const old=u.client.tables.task_occurrences.find(o=>o.scheduled_date===C2.addDays(u.date,-1));assert.equal(old.status,'missed');
+  assert.ok(cardButton(u,'Earlier Tasks'));
+  await cardButton(u,'Start With This').click();
+  const moved=u.client.tables.task_occurrences.find(o=>o.id===old.id);assert.equal(moved.scheduled_date,u.date);assert.equal(moved.status,'pending');assert.equal(moved.completed_at,null);
+  assert.ok(cardButton(u,'Mark It Done'));
+  // The full plan is one tap away.
+  await cardButton(u,'Show Today’s Full Plan').click();assert.equal(u.ids['planning-view'].getAttribute('data-plan'),'open');assert.equal(cardButton(u,'Hide Today’s Full Plan').getAttribute('aria-expanded'),'true');
+  await cardButton(u,'Earlier Tasks').click();assert.equal(u.ids['overdue-view'].hidden,false);
+});
+test('quiet saves: no toasts, the effect hook runs after the redraw, and it can never fail a saved change',async()=>{
+  const u=await createUI(),occ=u.client.tables.task_occurrences.find(o=>o.scheduled_date===u.date);
+  u.context.seen=[];
+  const save=`()=>db.update('task_occurrences',${JSON.stringify(occ.id)},{status:'completed',completed_at:new Date().toISOString()})`;
+  // Shown by the effect: the success text is for screen readers only, and "Saving…" never appears.
+  assert.equal(await vm.runInContext(`change(${save},'Applied.',null,{quiet:true,afterRender:()=>{seen.push(document.getElementById('day-summary').textContent+'|'+document.getElementById('page-status').textContent);return true;}})`,u.context),true);
+  assert.deepEqual(Array.from(vm.runInContext('seen',u.context)),['1 of 1 complete|']);assert.equal(u.ids['page-status'].textContent,'Applied.');assert.equal(u.ids['page-status'].className,'muted is-quiet');
+  // Nothing to show (returns false) or an effect that throws: the normal toast appears and the change still counts as saved.
+  assert.equal(await vm.runInContext(`change(${save},'Applied.',null,{quiet:true,afterRender:()=>false})`,u.context),true);assert.equal(u.ids['page-status'].className,'muted');
+  assert.equal(await vm.runInContext(`change(${save},'Applied.',null,{quiet:true,afterRender:()=>{throw new Error('effect broke');}})`,u.context),true);assert.equal(u.ids['page-status'].className,'muted');assert.equal(u.ids['page-status'].textContent,'Applied.');
+  // A failed save shows its error as usual and never runs the hook; a busy planner refuses the change.
+  u.client.fail='task_occurrences';assert.equal(await vm.runInContext(`change(${save},'Applied.',null,{quiet:true,afterRender:()=>{seen.push('ran');}})`,u.context),undefined);
+  assert.equal(u.ids['page-status'].className,'error');assert.equal(vm.runInContext('seen.length',u.context),1);u.client.fail=null;
+  vm.runInContext('setBusy(true)',u.context);assert.equal(await vm.runInContext(`change(${save},'Applied.',null,{quiet:true,afterRender:()=>{seen.push('ran');}})`,u.context),undefined);assert.equal(vm.runInContext('seen.length',u.context),1);vm.runInContext('setBusy(false)',u.context);
+});
+test('overdue: older tasks are never called "all caught up" and can be listed',async()=>{
+  const u=await createUI(),C2=require('../planner-core.js');
+  // One missed task from ten days ago; the recent one was skipped on purpose.
+  const past=u.client.tables.task_occurrences.filter(o=>o.scheduled_date<u.date).sort((a,b)=>a.scheduled_date.localeCompare(b.scheduled_date));
+  assert.equal(past.length,2);past[0].scheduled_date=C2.addDays(u.date,-10);past[0].status='missed';past[1].status='skipped';await vm.runInContext('refresh()',u.context);
+  assert.match(u.ids['overdue-intro'].textContent,/Nothing from the last 7 days\. \d+ older tasks? (is|are) still open\./);assert.equal(u.ids['overdue-list'].hidden,true);
+  await u.ids['overdue-older'].querySelector('button').click();assert.equal(u.ids['overdue-list'].hidden,false);assert.ok(u.ids['overdue-list'].querySelectorAll('.agenda-row').length>=1);
+});
+test('week strip: every day carries its date, and a fully finished day is marked',async()=>{
+  const u=await createUI(),occ=u.client.tables.task_occurrences.find(o=>o.scheduled_date===u.date);
+  const dayButtons=()=>u.ids['calendar-grid'].querySelector('.week-strip').children;
+  assert.equal(dayButtons().filter(b=>/^\d{4}-\d{2}-\d{2}$/.test(b.dataset.date)).length,7);
+  occ.status='completed';await vm.runInContext('refresh()',u.context);
+  assert.match(dayButtons().find(b=>b.dataset.date===u.date).querySelector('.date-dot').className,/all-done/);
+});
+
+// ---------- Points and rank ----------
+test('points: the counter shows the total, a completed task adds 10 and says so, undoing takes them back',async()=>{
+  const u=await createUI(false,false,'building'),chip=u.ids['rank-chip'];
+  assert.equal(chip.hidden,false);assert.equal(chip.textContent,'0');assert.equal(chip.dataset.rank,'starter');assert.match(chip.getAttribute('aria-label'),/^Starter, 0 points\. 100 to Mover\./);
+  const occ=u.client.tables.task_occurrences.find(o=>o.scheduled_date===u.date);
+  const row=u.ids['day-agenda'].descendants().find(n=>n.dataset.occurrence===occ.id);
+  await row.querySelector('.check-button').click();
+  assert.equal(chip.textContent,'10');assert.match(u.ids['page-status'].textContent,/^Completed: Review circuit notes · \+10 points/);
+  await u.ids['day-agenda'].querySelector('.completed-section').querySelector('.check-button').click();
+  assert.equal(chip.textContent,'0');
+  // The Progress page explains the rank and the ladder.
+  vm.runInContext("setPage('progress')",u.context);
+  const card=u.ids['progress-list'].querySelector('.rank-card');assert.ok(card);assert.match(card.textContent,/Starter/);assert.match(card.textContent,/100 more to reach Mover\./);assert.equal(card.querySelectorAll('.rank-step').length,7);
+});
+test('points: reaching a new rank is announced, and without the rules loaded the counter stays hidden',async()=>{
+  const u=await createUI(false,false,'building');
+  // 9 tasks already done (90 points); one more reaches Mover.
+  const C2=require('../planner-core.js');for(let i=0;i<9;i++)u.client.tables.task_occurrences.push({id:'old'+i,user_id:u.uid,task_id:'t1',sequence_number:1000+i,scheduled_date:C2.addDays(u.date,-30-i),status:'completed',completed_at:new Date().toISOString()});
+  await vm.runInContext('refresh()',u.context);assert.equal(u.ids['rank-chip'].textContent,'90');
+  const occ=u.client.tables.task_occurrences.find(o=>o.scheduled_date===u.date);
+  await u.ids['day-agenda'].descendants().find(n=>n.dataset.occurrence===occ.id).querySelector('.check-button').click();
+  assert.equal(u.ids['rank-chip'].textContent,'100');assert.equal(u.ids['rank-chip'].dataset.rank,'mover');
+  const up=u.document.getElementById('rank-up');assert.ok(up);assert.equal(up.hidden,false);assert.equal(up.dataset.rank,'mover');assert.equal(up.getAttribute('role'),'status');assert.match(up.textContent,/New rank.*Mover.*100 points\. Next: Builder at 300\./);
+  // The profile picture carries the new rank's badge, and the Progress ladder marks it.
+  assert.equal(u.ids['user-initial'].querySelector('.rank-badge').dataset.rank,'mover');
+  vm.runInContext("setPage('progress')",u.context);const card=u.ids['progress-list'].querySelector('.rank-card');assert.equal(card.dataset.rank,'mover');assert.ok(card.querySelector('.rank-medal'));
+  const plain=await createUI();assert.equal(plain.ids['rank-chip'].hidden,true);
+});

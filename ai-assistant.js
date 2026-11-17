@@ -495,13 +495,20 @@
   async function applyProposal(proposal, selection, opts) {
     const draft = AiCore.isDraft(proposal);
     let result = null, failure = null;
+    // Tasks Orion adds or moves are shown arriving (a dot travels from Orion to the day), instead of a "Saving…" toast.
+    let fx = null;
+    try { fx = window.PlannerFx ? window.PlannerFx.prepare(proposal) : null; } catch { fx = null; }
     const ok = await change(
       async () => { try { result = await getApplier().apply(proposal, selection, opts || {}); } catch (e) { failure = e; throw e; } },
       draft ? 'Items created.' : 'Change applied.',
       async () => {
-        if (proposal.action === 'move_occurrence') jumpToDate(proposal.after.scheduled_date);
-        else if (result?.firstDate) jumpToDate(result.firstDate);
-      }
+        const date = proposal.action === 'move_occurrence' ? proposal.after.scheduled_date : result?.firstDate;
+        // A day that is already on screen is not jumped to: the dot flies to it.
+        let onScreen = false;
+        try { onScreen = Boolean(fx && date && fx.visible(date)); } catch { onScreen = false; }
+        if (date && !onScreen) jumpToDate(date);
+      },
+      fx ? { quiet: true, afterRender: () => fx.play(result) } : null
     );
     if (failure?.cancelled) return { ok: false, committed: false, cancelled: true, reason: failure.message };
     if (!ok && !result) {
@@ -587,6 +594,19 @@
   async function reviewProposals(proposals, turn, message) {
     const applied = new Set();
     const results = [];
+    // "Where is my ... task?": nothing to review or change. The task is looked up on this page and shown.
+    // "Take me to ...": the same, for pages, settings and goals.
+    const SHOWS = ['find_task', 'show_page', 'press_button'];
+    const finds = proposals.filter(p => SHOWS.includes(p.action));
+    proposals = proposals.filter(p => !SHOWS.includes(p.action));
+    for (const p of finds.slice(0, 1)) {
+      let found = null;
+      try { found = !window.OrionPoint ? null : p.action === 'press_button' ? (turn && !(!turn.cancelled && turn.isActive()) ? { text: 'Not pressed: the voice session ended.' } : await window.OrionPoint.press(p.after)) : p.action === 'show_page' ? await window.OrionPoint.go(p.after) : await window.OrionPoint.find(p.after?.query); } catch { found = null; }
+      const said = found ? found.text.replace(/^(Shown on screen|Found|Not found|Not shown|Not pressed|Not pressed, but shown): /, '') : 'I couldn’t do that just now.';
+      const line = said.charAt(0).toUpperCase() + said.slice(1);
+      addPlainMessage('assistant', line);
+      if (turn) emit('orion-found', { spoken: line });
+    }
     // Spoken requests: changes apply now (except deletions and guessed days), and Orion says so (or what went wrong). If the
     // voice turn was cancelled (End, Stop talking, talking over Orion), the rest open the review popup like typed requests.
     if (turn) {
@@ -790,7 +810,7 @@
           Authorization: `Bearer ${session.access_token}`,
           apikey: SUPABASE_PUBLISHABLE_KEY,
         },
-        body: JSON.stringify({ message, history: AiCore.trimHistory(chatHistory), supports_proposals: true, ...(voice ? { voice: true } : {}), ...(turn?.afterUndo ? { after_undo: true } : {}) }),
+        body: JSON.stringify({ message, history: AiCore.trimHistory(chatHistory), supports_proposals: true, supports_find: Boolean(window.OrionPoint), supports_press: Boolean(window.OrionPoint?.press), ...(voice ? { voice: true } : {}), ...(turn?.afterUndo ? { after_undo: true } : {}) }),
         signal: aborter.signal,
       });
 
@@ -825,6 +845,8 @@
         if (!reply.text) {
           // Spoken small changes apply straight away, so say what is being done rather than asking for a review.
           bubble.textContent = proposals[0]?.action === 'undo_last' ? 'Undoing my last change.'
+            : proposals.length && proposals.every(p => p.action === 'press_button' && !p.after?.only_point) ? 'On it.'
+            : proposals.every(p => ['find_task', 'show_page', 'press_button'].includes(p.action)) ? 'Let me show you.'
             : proposals.length === 1 && voice && autoApplies(proposals[0])
             ? `Done. ${proposals.map(p => p.summary.replace(/"/g, '')).join('. ')}.`
             : proposals.length

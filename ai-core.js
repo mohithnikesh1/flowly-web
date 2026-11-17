@@ -6,7 +6,7 @@
   const DRAFT_ACTIONS = ['create_goal_plan', 'add_to_goal'];
   const DELETE_ACTIONS = ['delete_goal', 'delete_milestone', 'delete_task'];
   // undo_last: "undo the change Orion just made" (voice only; handled by the page, never written as a change itself).
-  const ACTIONS = ['undo_last', 'move_occurrence', 'change_goal_target_date', 'pause_goal', 'resume_goal', 'bulk_change', 'log_checkin', 'set_task_status', ...DRAFT_ACTIONS, ...DELETE_ACTIONS];
+  const ACTIONS = ['undo_last', 'find_task', 'show_page', 'press_button', 'move_occurrence', 'change_goal_target_date', 'pause_goal', 'resume_goal', 'bulk_change', 'log_checkin', 'set_task_status', ...DRAFT_ACTIONS, ...DELETE_ACTIONS];
   const isDelete = (p) => DELETE_ACTIONS.includes(p?.action);
   const CHECKIN_RESULTS = ['clean', 'difficult_day', 'relapse'];
   const MAX_BULK_ITEMS = 60;
@@ -62,6 +62,9 @@
     if (!p || typeof p !== 'object' || typeof p.summary !== 'string' || !ACTIONS.includes(p.action)) return false;
     if (!p.target || typeof p.target !== 'object' || !p.before || typeof p.before !== 'object' || !p.after || typeof p.after !== 'object') return false;
     if (p.action === 'undo_last') return typeof p.after.redo === 'boolean';
+    if (p.action === 'show_page') return typeof p.after.page === 'string' && ['view', 'date', 'section', 'goal', 'point'].every(k => p.after[k] == null || (typeof p.after[k] === 'string' && p.after[k].length <= 120));
+    if (p.action === 'press_button') return typeof p.after.label === 'string' && p.after.label.length > 0 && p.after.label.length <= 80 && (p.after.page == null || typeof p.after.page === 'string') && (p.after.only_point == null || typeof p.after.only_point === 'boolean');
+    if (p.action === 'find_task') return typeof p.after.query === 'string' && p.after.query.length > 0 && p.after.query.length <= 120;
     if (DRAFT_ACTIONS.includes(p.action)) return validDraft(p);
     if (p.action === 'bulk_change') return validBulk(p);
     if (isDelete(p)) {
@@ -99,6 +102,8 @@
   // applied(p): true for a change that applies without review (small spoken changes), so the assistant later knows it
   // was done rather than only suggested.
   function historyEntry(text, proposals, applied = () => false) {
+    // Showing where a task is changes nothing, so it is not recorded as a suggestion.
+    proposals = proposals.filter(p => !['find_task', 'show_page', 'press_button'].includes(p.action));
     const done = proposals.filter(p => applied(p)), shown = proposals.filter(p => !applied(p));
     const list = (ps) => ps.map(p => p.summary).join('; ');
     const note = (done.length ? ` (Done: ${list(done)}.)` : '') + (shown.length ? ` (I suggested: ${list(shown)}.)` : '');

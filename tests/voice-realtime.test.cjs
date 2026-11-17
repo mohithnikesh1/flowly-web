@@ -40,7 +40,7 @@ test('live voice: start sends the offer to the server, uses its answer, and gree
   const t = setup();
   await t.call.start(t.mic, 'Good evening, Sam.');
   assert.equal(t.channel.label, 'oai-events');
-  assert.deepEqual(t.requests[0], { action: 'start', body: { sdp: 'v=0 offer' } });
+  assert.deepEqual(t.requests[0], { action: 'start', body: { sdp: 'v=0 offer', find: true, press: true } });
   assert.equal(t.call.callId, 'rtc_1');
   t.channel.onopen();
   assert.equal(t.sent[0].type, 'response.create'); assert.match(t.sent[0].response.instructions, /Good evening, Sam/);

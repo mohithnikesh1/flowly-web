@@ -458,6 +458,7 @@ button.row-action{font-size:var(--fs-footnote)}
 .orion-voice-settings p{font-size:var(--fs-subhead)}
 .orion-voice-settings select{display:block;margin:6px 0 12px}
 .orion-voice-settings label{display:block;margin-top:8px}
+.orion-voice-settings label.switch-row{display:flex;margin-top:12px}
 .orion-voice-settings>button{margin:0 0 12px -10px}
 .orion-natural-row{display:flex;flex-wrap:wrap;align-items:center;gap:12px;margin:6px 0 12px}
 .orion-natural-row p{margin:0}
@@ -904,3 +905,164 @@ html.orion-floating .workspace{padding-bottom:calc(var(--orion-stage) + 48px)}
 
 /* Login: Forgot Password sits quietly under the main button. */
 #login-form .forgot-button{width:auto;min-height:36px;margin:8px auto 0;display:block;font-size:var(--fs-subhead)}
+
+/* ---------- Today adapts to how the person has been doing (app.js renderTier, rules in planner-tier.js) ---------- */
+:root{--good-soft:color-mix(in srgb,var(--good) 11%,transparent);--good-line:color-mix(in srgb,var(--good) 28%,transparent);--dot-hard-soft:color-mix(in srgb,var(--dot-clean) 45%,transparent)}
+.tier-card{margin:0 0 24px;padding:20px 22px;border-radius:var(--r-lg);background:linear-gradient(var(--good-soft),var(--good-soft)),var(--surface);box-shadow:inset 0 0 0 1px var(--good-line)}
+.tier-card[hidden]{display:none}
+.tier-title{margin:0;font-size:var(--fs-title);font-weight:600;letter-spacing:-.015em;line-height:1.25}
+.tier-copy{margin:4px 0 0;color:var(--label-2);font-size:var(--fs-subhead)}
+.tier-stats{display:flex;flex-wrap:wrap;gap:10px 28px;margin-top:16px}
+.tier-stat{display:flex;align-items:baseline;gap:8px}
+.tier-stat strong{font-size:var(--fs-large);font-weight:600;letter-spacing:-.022em;line-height:1;color:var(--good);font-variant-numeric:tabular-nums}
+.tier-stat span{font-size:var(--fs-footnote);color:var(--label-2)}
+.tier-pips{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:6px;margin-top:16px;max-width:420px}
+.tier-pip{display:flex;flex-direction:column;align-items:stretch;gap:5px;text-align:center}
+.tier-pip-mark{height:8px;border-radius:4px;background:var(--surface-3)}
+.tier-pip.met .tier-pip-mark{background:var(--good)}
+.tier-pip.showed .tier-pip-mark{background:var(--dot-hard-soft)}
+.tier-pip.open .tier-pip-mark{background:transparent;box-shadow:inset 0 0 0 1.5px var(--good-line)}
+.tier-pip.free .tier-pip-mark{background:var(--surface-2)}
+.tier-pip-day,.tier-col-day{font-size:var(--fs-caption);color:var(--label-2)}
+.tier-chart{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:8px;height:104px;margin-top:16px;max-width:420px}
+.tier-col{display:flex;flex-direction:column;align-items:center;gap:5px;min-width:0}
+.tier-bar-track{flex:1;display:flex;align-items:flex-end;justify-content:center;width:100%}
+.tier-bar{display:block;width:100%;max-width:30px;border-radius:6px 6px 2px 2px;background:var(--good)}
+.tier-bar.is-empty{background:var(--surface-3)}
+.tier-col.is-today .tier-col-day{color:var(--label);font-weight:600}
+.tier-next{margin-top:16px;max-width:520px}
+.tier-next-copy{margin:0 0 8px;font-size:var(--fs-subhead);color:var(--label)}
+.tier-card .progress-fill{background:var(--good)}
+.tier-action{display:flex;flex-direction:column;align-items:flex-start;gap:10px;margin-top:18px}
+.tier-for{margin:0;font-size:var(--fs-headline);font-weight:600}
+button.tier-primary{min-height:48px;padding:12px 24px;border-radius:var(--r-md);background:var(--good);color:var(--on-good);font-size:var(--fs-body);font-weight:600}
+button.tier-primary:hover{background:var(--good);filter:brightness(1.08)}
+button.tier-primary:active:not(:disabled){filter:brightness(.94)}
+.tier-alt{gap:2px;margin-left:-10px}
+.tier-card .tier-alt button,.tier-card button.tier-link{color:var(--label-2);font-size:var(--fs-subhead);font-weight:500}
+.tier-foot{display:flex;flex-wrap:wrap;gap:2px 12px;margin:16px -10px -8px;padding-top:8px;border-top:1px solid var(--good-line)}
+.tier-restart{padding:26px 26px 20px}
+.tier-restart .tier-title{font-size:var(--fs-large);letter-spacing:-.022em}
+.tier-restart .tier-copy{font-size:var(--fs-body)}
+/* A fully finished day gets a green dot under it. */
+.date-dot.has-tasks.all-done{background:var(--good)}
+/* Softer colours on Today: a difficult day was still a kept day, so it is light green, not amber. */
+#planning-view[data-look] .dot.difficult_day{background:var(--dot-hard-soft)}
+#planning-view[data-look] .overdue-summary-copy::before{background:var(--label-3)}
+/* A day without a check-in is a quiet grey outline here, not an orange alarm (Goal details and Progress keep the full colours). */
+#planning-view[data-look] .dot.missed{box-shadow:inset 0 0 0 1.5px color-mix(in srgb,var(--label-3) 55%,transparent)}
+/* Fresh start: one thing to tap. The plan, the rail and earlier tasks wait behind "Show Today's Full Plan". */
+#planning-view[data-look="restart"][data-plan="closed"]{grid-template-columns:minmax(0,1fr)}
+#planning-view[data-look="restart"][data-plan="closed"] :is(#overdue-panel,.schedule-toolbar,#day-agenda,.focus-panel,#schedule-subtitle){display:none}
+#planning-view[data-look="restart"][data-plan="closed"] .planning-main{max-width:720px}
+#planning-view[data-look="restart"] .flag-warn{display:none}
+#planning-view[data-look="restart"] .dot.relapse{background:var(--label-3);opacity:.6}
+html[data-calm] #today-count{display:none}
+.settings-row:has(#tier-choice){flex-wrap:wrap}
+/* A message meant for screen readers only (Orion shows the change arriving instead of a toast). */
+#page-status.is-quiet{width:1px;height:1px;min-height:0;padding:0;overflow:hidden;clip-path:inset(50%);opacity:0;pointer-events:none;box-shadow:none}
+
+/* ---------- Orion while live: the orb drifts on its own, the buttons stay put, the caption opens where there is room (orion-space.js) ---------- */
+/* The root becomes an empty anchor; its three parts are each placed on the screen by themselves. */
+.orion.is-live.orion-roam:not(.is-docked){left:0;top:0;right:auto;bottom:auto;width:0;height:0;transform:none}
+.orion.is-live.orion-roam:not(.is-docked) .orion-strip{display:block}
+.orion.is-live.orion-roam:not(.is-docked) .orion-wave{position:fixed;left:0;top:0;width:200px;height:200px;margin:0;transform:translate3d(var(--ox,0px),var(--oy,0px),0);transition:transform 1.15s cubic-bezier(.45,.05,.2,1)}
+.orion.is-live.orion-roam.orion-pointing:not(.is-docked) .orion-wave{transition:transform .8s cubic-bezier(.22,1,.36,1)}
+.orion.is-live.orion-roam.orion-roam-snap:not(.is-docked) .orion-wave,html.reduce-motion .orion.is-live.orion-roam:not(.is-docked) .orion-wave{transition:none}
+@media (prefers-reduced-motion:reduce){.orion.is-live.orion-roam:not(.is-docked) .orion-wave{transition:none}}
+/* Mute and End: always in the same place, in the top bar where Talk to Orion was. */
+.orion.is-live.orion-roam:not(.is-docked) .orion-controls{position:fixed;top:var(--ct,28px);right:var(--cr,16px);transform:translateY(-50%);gap:2px;padding:3px;background:var(--surface-2);box-shadow:none}
+.orion.is-live.orion-roam:not(.is-docked) .orion-controls button{width:34px;min-width:34px;min-height:34px}
+@media (pointer:coarse){.orion.is-live.orion-roam:not(.is-docked) .orion-controls button{width:40px;min-width:40px;min-height:40px}}
+/* What Orion is saying: beside the orb, on its emptiest side (left/top/bottom/width are set by the script). */
+.orion.is-live.orion-roam:not(.is-docked) .orion-caption{position:fixed;left:16px;right:auto;top:auto;bottom:230px;transform:none;max-width:300px;text-align:left;transition:opacity var(--dur-3) var(--ease)}
+/* With the orb free to leave the bottom, the page no longer needs to keep that space clear. */
+html.orion-floating:has(.orion.orion-roam) .workspace{padding-bottom:64px}
+html.orion-floating:has(.orion.orion-roam) #page-status{bottom:24px}
+html.orion-floating:has(.orion.orion-roam) .celebration{bottom:80px}
+@media (max-width:680px){
+  html.orion-floating:has(.orion.orion-roam) .workspace{padding-bottom:calc(96px + env(safe-area-inset-bottom))}
+  html.orion-floating:has(.orion.orion-roam) #page-status{bottom:calc(64px + 16px + env(safe-area-inset-bottom))}
+  html.orion-floating:has(.orion.orion-roam) .celebration{bottom:calc(64px + 72px + env(safe-area-inset-bottom))}
+}
+/* Phones: a smaller orb, so it takes up less of the screen. */
+@media (max-width:680px){.orion.is-live.orion-roam:not(.is-docked) .orion-wave{width:124px;height:124px}}
+/* "Here it is": the task Orion was asked to find. */
+.orion-found{position:relative;z-index:1;border-radius:var(--r-md);animation:orion-found 1.5s var(--ease) 3;box-shadow:0 0 0 2px var(--accent-fill)}
+@keyframes orion-found{0%{box-shadow:0 0 0 2px var(--accent-fill),0 0 0 2px var(--accent-soft)}70%{box-shadow:0 0 0 2px var(--accent-fill),0 0 0 14px transparent}100%{box-shadow:0 0 0 2px var(--accent-fill),0 0 0 14px transparent}}
+html.reduce-motion .orion-found{animation:none}
+@media (prefers-reduced-motion:reduce){.orion-found{animation:none}}
+
+/* ---------- Orion delivers a change: a dot travels from the orb to the day (orion-fx.js) ---------- */
+.orion-fx{position:fixed;inset:0;z-index:80;overflow:hidden;pointer-events:none}
+.orion-fx-dot{position:absolute;left:0;top:0;width:6px;height:6px;border-radius:2px;background:var(--accent-fill);box-shadow:0 0 10px 2px var(--accent-soft);opacity:0;will-change:transform,opacity}
+
+/* ---------- Points and rank ---------- */
+.rank-chip{display:inline-flex;align-items:center;gap:5px;min-height:34px;padding:4px 11px;border-radius:var(--r-full);background:var(--good-soft);color:var(--label);font-size:var(--fs-subhead);font-weight:600;font-variant-numeric:tabular-nums;box-shadow:inset 0 0 0 1px var(--good-line)}
+.rank-chip[hidden]{display:none}
+.rank-chip:hover{background:var(--good-soft);filter:brightness(1.08)}
+.rank-chip-star,.rank-star{color:var(--good)}
+.orion-fx-points{position:absolute;left:0;top:0;padding:2px 8px;border-radius:var(--r-full);background:var(--good);color:var(--on-good);font-size:15px;font-weight:700;font-variant-numeric:tabular-nums;white-space:nowrap;opacity:0;will-change:transform,opacity;box-shadow:0 2px 10px rgba(0,0,0,.18)}
+.rank-card{margin:0 0 24px;padding:20px 22px;border-radius:var(--r-lg);background:linear-gradient(var(--good-soft),var(--good-soft)),var(--surface);box-shadow:inset 0 0 0 1px var(--good-line)}
+.rank-head{display:flex;align-items:baseline;gap:10px;margin-bottom:12px}
+.rank-star{font-size:var(--fs-title)}
+.rank-name{font-size:var(--fs-large);font-weight:600;letter-spacing:-.022em;line-height:1.1}
+.rank-points{margin-left:auto;font-size:var(--fs-headline);font-weight:600;font-variant-numeric:tabular-nums;color:var(--good)}
+.rank-card .progress-fill{background:var(--good)}
+.rank-next{margin:8px 0 10px;font-size:var(--fs-subhead)}
+.rank-ladder{display:flex;flex-wrap:wrap;gap:6px;margin:14px 0 0;padding:0;list-style:none}
+.rank-step{display:flex;flex-direction:column;align-items:center;min-width:72px;padding:6px 10px;border-radius:var(--r-sm);background:var(--surface-2);color:var(--label-2);font-size:var(--fs-footnote)}
+.rank-step-at{font-size:var(--fs-caption);font-variant-numeric:tabular-nums}
+.rank-step.is-done{color:var(--label)}
+.rank-step.is-current{background:var(--good);color:var(--on-good);font-weight:600}
+@media (max-width:680px){.rank-chip{padding:4px 9px}.rank-step{min-width:0;flex:1 1 30%}}
+
+/* Orion's small travelling orb in typed chat (orion-space.js guideTo): goes to what Orion is showing, then fades. */
+.orion-guide{position:fixed;left:0;top:0;z-index:85;border-radius:50%;pointer-events:none;background:radial-gradient(circle at 35% 30%,#fff3c4 0%,#f4c542 38%,#c9961a 78%,#8a6500 100%);box-shadow:0 0 0 3px rgba(244,197,66,.28),0 0 22px 6px rgba(244,197,66,.45);opacity:0}
+
+/* ---------- Rank looks: a colour and an icon per rank (app.js RANK_ICONS) ---------- */
+[data-rank="starter"]{--rank:#6b6b76;--rank-2:#9a9aa3}
+[data-rank="mover"]{--rank:#0d8a7f;--rank-2:#2dd4bf}
+[data-rank="builder"]{--rank:#2563eb;--rank-2:#60a5fa}
+[data-rank="achiever"]{--rank:#7c3aed;--rank-2:#a78bfa}
+[data-rank="pro"]{--rank:#e2550a;--rank-2:#fb923c}
+[data-rank="master"]{--rank:#a67c00;--rank-2:#f4c542}
+[data-rank="legend"]{--rank:#d4246e;--rank-2:#8b5cf6}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]) [data-rank="starter"]{--rank:#a8a8b2}:root:not([data-theme="light"]) [data-rank="mover"]{--rank:#2dd4bf}:root:not([data-theme="light"]) [data-rank="builder"]{--rank:#6ea8ff}:root:not([data-theme="light"]) [data-rank="achiever"]{--rank:#b197fc}:root:not([data-theme="light"]) [data-rank="pro"]{--rank:#fb923c}:root:not([data-theme="light"]) [data-rank="master"]{--rank:#f4c542}:root:not([data-theme="light"]) [data-rank="legend"]{--rank:#f472b6}}
+:root[data-theme="dark"] [data-rank="starter"]{--rank:#a8a8b2}:root[data-theme="dark"] [data-rank="mover"]{--rank:#2dd4bf}:root[data-theme="dark"] [data-rank="builder"]{--rank:#6ea8ff}:root[data-theme="dark"] [data-rank="achiever"]{--rank:#b197fc}:root[data-theme="dark"] [data-rank="pro"]{--rank:#fb923c}:root[data-theme="dark"] [data-rank="master"]{--rank:#f4c542}:root[data-theme="dark"] [data-rank="legend"]{--rank:#f472b6}
+.rank-icon svg,.rank-chip-icon svg,.rank-badge svg,.rank-medal svg,.rank-step-icon svg,.rank-up-icon svg{display:block;width:100%;height:100%;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
+/* Top bar: the points take the rank's colour. */
+.rank-chip[data-rank]{background:color-mix(in srgb,var(--rank) 14%,var(--surface));box-shadow:inset 0 0 0 1px color-mix(in srgb,var(--rank) 38%,transparent);transition:background-color .6s var(--ease),box-shadow .6s var(--ease)}
+.rank-chip[data-rank]:hover{background:color-mix(in srgb,var(--rank) 22%,var(--surface));filter:none}
+.rank-chip-icon{display:block;width:18px;height:18px;color:var(--rank)}
+.rank-chip[data-rank] .rank-chip-points{color:var(--rank);transition:color .6s var(--ease)}
+.rank-chip[data-rank="legend"] .rank-chip-points,.rank-card[data-rank="legend"] .rank-points{background:linear-gradient(90deg,var(--rank),var(--rank-2));-webkit-background-clip:text;background-clip:text;color:transparent}
+/* The profile picture's badge. */
+#user-initial,.tab-avatar{position:relative}
+.rank-badge{position:absolute;right:-5px;bottom:-4px;width:17px;height:17px;padding:2px;border-radius:50%;background:var(--surface);color:var(--rank);box-shadow:0 0 0 1.5px color-mix(in srgb,var(--rank) 55%,transparent)}
+/* Progress: the rank card in the rank's colour, with a medal. */
+.rank-card[data-rank]{background:linear-gradient(135deg,color-mix(in srgb,var(--rank) 14%,transparent),color-mix(in srgb,var(--rank-2) 6%,transparent)),var(--surface);box-shadow:inset 0 0 0 1px color-mix(in srgb,var(--rank) 32%,transparent)}
+.rank-head{align-items:center;gap:14px}
+.rank-medal{display:grid;place-items:center;flex:none;width:56px;height:56px;padding:12px;border-radius:18px;color:#fff;background:linear-gradient(140deg,var(--rank-2),var(--rank));box-shadow:0 6px 18px color-mix(in srgb,var(--rank) 35%,transparent)}
+.rank-titles{display:flex;align-items:baseline;gap:10px;flex:1;min-width:0;flex-wrap:wrap}
+.rank-card[data-rank] .rank-points{color:var(--rank)}
+.rank-card[data-rank] .progress-fill{background:linear-gradient(90deg,var(--rank-2),var(--rank))}
+.rank-step{gap:3px}
+.rank-step-icon{display:block;width:20px;height:20px}
+.rank-step.is-done{color:var(--rank)}
+.rank-step.is-current{background:linear-gradient(140deg,var(--rank-2),var(--rank));color:#fff}
+.rank-step.is-locked .rank-step-icon{color:var(--rank);opacity:.6}
+/* A new rank: the celebration card. */
+.rank-up{position:fixed;left:50%;top:42%;z-index:90;display:flex;align-items:center;gap:18px;width:max-content;max-width:calc(100vw - 32px);padding:22px 26px 22px 22px;border-radius:24px;background:linear-gradient(135deg,color-mix(in srgb,var(--rank) 18%,var(--surface)),var(--surface));box-shadow:var(--shadow-pop),inset 0 0 0 1px color-mix(in srgb,var(--rank) 40%,transparent);transform:translate(-50%,-50%)}
+.rank-up[hidden]{display:none}
+.rank-up-badge{display:grid;place-items:center;flex:none;width:76px;height:76px;border-radius:24px;background:linear-gradient(140deg,var(--rank-2),var(--rank));box-shadow:0 0 0 6px color-mix(in srgb,var(--rank) 18%,transparent),0 10px 30px color-mix(in srgb,var(--rank) 45%,transparent)}
+.rank-up-icon{width:44px;height:44px;color:#fff}
+.rank-up-copy p{margin:0}
+.rank-up-eyebrow{font-size:var(--fs-footnote);font-weight:600;letter-spacing:.06em;text-transform:uppercase;color:var(--rank)}
+.rank-up-name{font-size:var(--fs-large);font-weight:700;letter-spacing:-.022em;line-height:1.15}
+.rank-up-detail{margin-top:4px!important;font-size:var(--fs-subhead);color:var(--label-2)}
+.rank-up-close{position:absolute;top:8px;right:8px;width:30px;min-width:30px;min-height:30px;padding:0;border-radius:50%;background:transparent;color:var(--label-2)}
+.rank-up-close .icon{width:16px;height:16px}
+.orion-fx-confetti{position:absolute;left:0;top:0;width:8px;height:12px;margin:-6px 0 0 -4px;border-radius:2px;opacity:0;will-change:transform,opacity}
+.orion-fx-confetti.is-round{width:8px;height:8px;border-radius:50%}
+@media (max-width:680px){.rank-up{top:38%;padding:18px 22px 18px 18px;gap:14px}.rank-up-badge{width:62px;height:62px;border-radius:20px}.rank-up-icon{width:36px;height:36px}.rank-medal{width:48px;height:48px;padding:10px}}

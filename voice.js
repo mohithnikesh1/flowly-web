@@ -334,6 +334,28 @@
       if (r.ok) return `Undone: ${r.summary}.`;
       return r.reason === 'nothing' ? 'Not done: there is no change from this conversation to undo.' : `Not done: ${r.reason || 'it could not be undone'}.`;
     }
+    // "Where is my ... task?": looked up and shown on this page (nothing is changed, so nothing goes to the server).
+    if (call.name === 'find_task') {
+      let query = '';
+      try { query = String(JSON.parse(call.arguments || '{}').query || ''); } catch { query = ''; }
+      if (!window.OrionPoint || !query.trim()) return 'Not found: I could not tell which task you mean.';
+      try { return (await window.OrionPoint.find(query)).text; } catch { return 'Not found: the planner could not be searched just now.'; }
+    }
+    // "Open settings / show me the calendar / where do I change the theme": done on this page, nothing is changed.
+    if (call.name === 'show_page') {
+      let want = null;
+      try { want = JSON.parse(call.arguments || '{}'); } catch { want = null; }
+      if (!window.OrionPoint || !want) return 'Not shown: I could not tell which page you mean.';
+      try { return (await window.OrionPoint.go({ page: want.page, view: want.view, date: want.date, section: want.settings_section, goal: want.goal, point: want.point_at })).text; } catch { return 'Not shown: the page could not be opened just now.'; }
+    }
+    // "Press New Task for me": pressed on this page, like a tap (never in Settings, never a confirmation).
+    if (call.name === 'press_button') {
+      let want = null;
+      try { want = JSON.parse(call.arguments || '{}'); } catch { want = null; }
+      if (!window.OrionPoint || !window.OrionPoint.press || !want) return 'Not pressed: I could not tell which button you mean.';
+      if (!guard()) return 'Not done: the voice session ended.';
+      try { return (await window.OrionPoint.press({ label: want.label, page: want.page, only_point: want.only_point === true })).text; } catch { return 'Not pressed: that could not be done just now.'; }
+    }
     const r = await liveRequest('tool', { name: call.name, arguments: call.arguments, labels });
     if (r.error) return `Not done: ${r.error}`;
     const notes = (r.rejected || []).map((x) => `Not done: ${x}`);
@@ -646,6 +668,11 @@
     if (e.detail.ok && e.detail.noUndo) say("It's done, but I couldn't save an undo for it, so saying undo won't reverse it.", 'listen');
     else if (!e.detail.ok) say(`Sorry, that change didn't go through. ${e.detail.reason || ''}`, 'listen');
   });
+  // "Where is my ... task?" by the classic voice: say where it is (the page is already showing it).
+  window.addEventListener('orion-found', (e) => {
+    if (!S.active || S.engine === 'live' || !e.detail?.spoken) return;
+    say(V.speakable(e.detail.spoken), 'listen');
+  });
   // After the review popup (deletions, guessed days): say what happened instead of going quiet.
   window.addEventListener('ai-review-done', (e) => {
     if (!S.awaitingReview) return;
@@ -732,6 +759,14 @@
     modeSelect.addEventListener('change', () => { try { localStorage.setItem(ENGINE, modeSelect.value); } catch { /* storage blocked */ } if (S.active) end(); });
     const modeNote = el('p', 'muted small', 'Live uses OpenAI\'s realtime voice and counts toward your daily voice time. The natural voice download and voice choice below are for Classic mode.');
     voiceBody.append(modeLabel, modeSelect, modeNote);
+    // Orion's orb moves around the screen by default; some people prefer it to stay put.
+    const roamRow = el('label', 'settings-row switch-row'); roamRow.htmlFor = 'orion-roam';
+    const roamText = el('span', '', 'Orion moves around'); roamText.append(el('small', 'muted', 'The orb moves to an empty part of the screen when it would cover something, and goes to what Orion is showing you. Off: it stays at the bottom.'));
+    const roamSwitch = el('input', 'switch'); roamSwitch.type = 'checkbox'; roamSwitch.id = 'orion-roam'; roamSwitch.setAttribute('role', 'switch');
+    roamSwitch.checked = stored('gp-orion-roam', 'on') !== 'off';
+    roamSwitch.addEventListener('change', () => { try { if (roamSwitch.checked) localStorage.removeItem('gp-orion-roam'); else localStorage.setItem('gp-orion-roam', 'off'); } catch { /* storage blocked */ } window.dispatchEvent(new Event('orion-roam-change')); });
+    roamRow.append(roamText, roamSwitch);
+    voiceBody.append(roamRow);
     voiceBody.append(
       el('p', 'muted', "Orion's natural voice sounds much better. It is a one-time download (about 90-300 MB) and then runs on this device. Until then Orion uses your device's built-in voice, or shows replies as text if your device has none. Your microphone audio is turned into text and never stored."),
       naturalRow, label, voiceSelect, off);

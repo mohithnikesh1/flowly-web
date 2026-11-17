@@ -31,10 +31,10 @@ let toastTimer, celebrationTimer, progressValues=new Map(), nextProgressValues=n
 function reducedMotion(){return $('reduce-motion').checked || (typeof matchMedia==='function' && matchMedia('(prefers-reduced-motion: reduce)').matches);}
 function motion(element,frames,options={}){if(!element?.animate||reducedMotion())return Promise.resolve();if(typeof PlannerMotion!=='undefined')return PlannerMotion.animate(element,frames,{duration:300,easing:'cubic-bezier(.22,1,.36,1)',...options});return element.animate(frames,{duration:220,easing:'cubic-bezier(.22,1,.36,1)',...options}).finished.catch(()=>{});}
 function enter(element){if(typeof PlannerMotion!=='undefined')return PlannerMotion.spring(element,{y:12,scale:1},420);return motion(element,[{opacity:.25,transform:'translateY(7px)'},{opacity:1,transform:'translateY(0)'}]);}
-function status(message = '', error = false, action = null) {
-  clearTimeout(toastTimer);const box=$('page-status');box.textContent=message;box.className=error?'error':'muted';
+function status(message = '', error = false, action = null, quiet = false) {
+  clearTimeout(toastTimer);const box=$('page-status');box.textContent=message;box.className=error?'error':quiet?'muted is-quiet':'muted';
   if(message&&(action||error)){const b=button(action?action.label:'Dismiss',()=>{clearTimeout(toastTimer);box.textContent='';return action?action.run():undefined;},'plain status-action');box.append(b);}
-  if(message)motion(box,[{opacity:0},{opacity:1}],{duration:150});
+  if(message&&!quiet)motion(box,[{opacity:0},{opacity:1}],{duration:150});
   const hide=()=>{toastTimer=setTimeout(()=>{if(!box.matches?.(':hover')&&!box.contains(document.activeElement))box.textContent='';else hide();},action?6000:4500);};
   if(message&&!error&&!/…$/.test(message))hide();
 }
@@ -110,23 +110,29 @@ function orderedOccurrences(date) {
   return db.data.task_occurrences.filter(o => o.scheduled_date === date && taskVisible(o)).sort((a,b) => (a.scheduled_time || '').localeCompare(b.scheduled_time || '') || taskById(a.task_id).title.localeCompare(taskById(b.task_id).title));
 }
 let pendingRoute=false;
-function setBusy(value) {
+function setBusy(value, quiet = false) {
   ui.busy = value;
   if(!value&&pendingRoute&&typeof setTimeout==='function'){pendingRoute=false;setTimeout(()=>routeFromHash(),0);}
   $('planner').inert = value;
   $('refresh-button').disabled = value;
   $('logout-button').disabled = value;
   $('planner').setAttribute('aria-busy', String(value));
-  $('quick-task').disabled=value||!initialized; $('detail-content').inert=value; $('saving-indicator').hidden=!value;
+  $('quick-task').disabled=value||!initialized; $('detail-content').inert=value; $('saving-indicator').hidden=!value||quiet;
 }
 async function refresh() { await db.refresh(horizon()); const layout=typeof PlannerMotion!=='undefined'?PlannerMotion.capture():null;render();if(layout)PlannerMotion.reflow(layout); }
-async function change(action, message = 'Saved.', afterSave = null) {
+// options.quiet: no "Saving…" or success toast (the success text is still announced to screen readers); errors always show.
+// options.afterRender: called right after the refreshed page is drawn, before it is painted. It starts visual effects and
+// returns false when it showed nothing (then the success toast appears as usual). It can never fail a saved change.
+async function change(action, message = 'Saved.', afterSave = null, options = null) {
   if (ui.busy) return;
+  const quiet=Boolean(options&&options.quiet);
+  // The person's own change (not one Orion is already animating): a dot will travel from where they pressed to where the task went.
+  let ownFx=null;if(!(options&&options.afterRender)&&typeof PlannerFx!=='undefined'&&PlannerFx.watch){try{ownFx=PlannerFx.watch();}catch{ownFx=null;}}
   const focusedOccurrence=document.activeElement?.closest?.('[data-occurrence]')?.dataset.occurrence;
-  setBusy(true); status('Saving…');
+  setBusy(true,quiet); if(!quiet)status('Saving…');
   let saved = false;
-  try { await action(); saved = true; if(afterSave)await afterSave(); await refresh(); status(message); return true; }
-  catch (e) { if(saved)status('Saved. The page couldn’t refresh. Reload to see the latest.',true,{label:'Reload',run:()=>location.reload()});else status(e.message,true,{label:'Try Again',run:()=>change(action,message,afterSave)}); }
+  try { await action(); saved = true; if(afterSave)await afterSave(); await refresh(); let shown=true; if(options&&options.afterRender){try{shown=options.afterRender()!==false;}catch{shown=false;}} if(ownFx){try{ownFx.play();}catch{}} status(message,false,null,quiet&&shown); return true; }
+  catch (e) { if(saved)status('Saved. The page couldn’t refresh. Reload to see the latest.',true,{label:'Reload',run:()=>location.reload()});else status(e.message,true,{label:'Try Again',run:()=>change(action,message,afterSave,options)}); }
   finally { setBusy(false);if(focusedOccurrence){const row=Array.from(document.querySelectorAll('[data-occurrence]')).find(r=>r.dataset.occurrence===focusedOccurrence);row?.querySelector('.check-button')?.focus();}else if($('detail-dialog').open)$('close-detail').focus(); }
 }
 async function navigate(action) {
@@ -159,7 +165,7 @@ function occurrenceRow(occ) {
     if(state==='completed'){ui.opened.add('completed');check.classList.add('check-success');check.replaceChildren(icon('check'));await motion(check,[{transform:'scale(.8)'},{transform:'scale(1.18)'},{transform:'scale(1)'}],{duration:240});}
     // Keep the saved row visible until refresh can move it to its new position.
   });
-  const complete=occ.status==='completed',check=button('',async()=>{const target=complete?'pending':'completed';const ok=await update(target);if(ok&&target==='completed')status(`Completed: ${task.title}`,false,{label:'Undo',run:()=>change(()=>db.update('task_occurrences',occ.id,{status:'pending',completed_at:null}),'Task reset.')});},'check-button'+(complete?' checked':''));
+  const complete=occ.status==='completed',check=button('',async()=>{const target=complete?'pending':'completed';const ok=await update(target);if(ok&&target==='completed')status(`Completed: ${task.title}`+(typeof PlannerRank!=='undefined'?` · +${PlannerRank.POINTS.task} points`:''),false,{label:'Undo',run:()=>change(()=>db.update('task_occurrences',occ.id,{status:'pending',completed_at:null}),'Task reset.')});},'check-button'+(complete?' checked':''));
   check.setAttribute('aria-label',(complete?'Mark incomplete: ':'Complete: ')+task.title);check.setAttribute('aria-pressed',String(complete));if(complete)check.append(icon('check'));
   const items=[];
   const moveTo=d=>{if(C.pausedOn(d,periodRows(goal.id),db.timezone)){status('That day falls inside a paused period for this goal. Pick another date.',true);return;}return change(()=>db.update('task_occurrences',occ.id,{scheduled_date:d,status:'pending',completed_at:null}),`Moved “${task.title}” to ${C.dateLabel(d,{weekday:'long'})}.`);};
@@ -178,7 +184,10 @@ function occurrenceRow(occ) {
 function render() {
   $('timezone-label').textContent = db.timezone;
   $('view-tabs').querySelectorAll('[data-view]').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.view === ui.view)));
-  nextProgressValues=new Map();renderPage();renderSettings();renderSchedule();renderOverdue();renderGoals();renderFocus();renderProgress();renderGoalDetail();progressValues=nextProgressValues;
+  // A new render replaces the rows, so anything Orion was still animating toward them stops here.
+  if(typeof PlannerFx!=='undefined')PlannerFx.cancel();
+  tierInfo=currentTier();
+  nextProgressValues=new Map();renderPage();renderSettings();renderSchedule();renderOverdue();renderGoals();renderFocus();renderTier();renderRank();renderProgress();renderGoalDetail();progressValues=nextProgressValues;
 }
 function checkinsDue(day){return db.data.goals.filter(g=>g.goal_type==='avoidance'&&g.status==='active'&&g.start_date<=day&&day<=today()&&!C.pausedOn(day,periodRows(g.id),db.timezone)&&!db.data.avoidance_checkins.some(c=>c.goal_id===g.id&&c.checkin_date===day)).length;}
 function plural(n,word){return `${n} ${word}${n===1?'':'s'}`;}
@@ -206,13 +215,13 @@ function renderSchedule() {
   }else{heading.className='';heading.removeAttribute('aria-label');heading.textContent=ui.view==='month'?C.dateLabel(date,{month:'long',year:'numeric',day:undefined}):`Week of ${C.dateLabel(C.weekStart(date))}`;}
   $('schedule-subtitle').textContent=scheduleSummary(date);
   const layoutTabs=$('layout-tabs');if(layoutTabs){layoutTabs.hidden=ui.view!=='today';segmented(layoutTabs,'data-layout',ui.dayLayout,setDayLayout);}
-  if(ui.view==='today'){const strip=el('div','week-strip');for(let i=0;i<7;i++){const d=C.addDays(C.weekStart(date),i),b=button('',()=>navigate(()=>{ui.date=d;ui.selected=d;}));const count=orderedOccurrences(d).length;b.append(el('span','date-weekday',['Mon','Tue','Wed','Thu','Fri','Sat','Sun'][i]),el('span','date-number',String(Number(d.slice(-2)))),el('span','date-dot'+(count?' has-tasks':'')));b.setAttribute('aria-label',C.dateLabel(d,{weekday:'long',year:'numeric'})+(count?`, ${plural(count,'task')}`:''));b.setAttribute('aria-pressed',String(d===date));if(d===date)b.classList.add('is-selected');if(d===today())b.classList.add('is-today');strip.append(b);}grid.append(strip);if(typeof PlannerMotion!=='undefined')PlannerMotion.highlights();}
+  if(ui.view==='today'){const strip=el('div','week-strip');for(let i=0;i<7;i++){const d=C.addDays(C.weekStart(date),i),b=button('',()=>navigate(()=>{ui.date=d;ui.selected=d;}));const dayRows=orderedOccurrences(d),count=dayRows.length,allDone=count>0&&dayRows.every(o=>o.status==='completed');b.dataset.date=d;b.append(el('span','date-weekday',['Mon','Tue','Wed','Thu','Fri','Sat','Sun'][i]),el('span','date-number',String(Number(d.slice(-2)))),el('span','date-dot'+(count?' has-tasks':'')+(allDone?' all-done':'')));b.setAttribute('aria-label',C.dateLabel(d,{weekday:'long',year:'numeric'})+(count?`, ${plural(count,'task')}`:''));b.setAttribute('aria-pressed',String(d===date));if(d===date)b.classList.add('is-selected');if(d===today())b.classList.add('is-today');strip.append(b);}grid.append(strip);if(typeof PlannerMotion!=='undefined')PlannerMotion.highlights();}
   if (ui.view !== 'today') {
     const dates = ui.view === 'week' ? Array.from({length:7}, (_,i) => C.addDays(C.weekStart(date),i)) : C.monthGrid(date);
     const wrapper = el('div', 'calendar-scroll'), calendar = el('div', `calendar ${ui.view}`);
     ['Mon','Tue','Wed','Thu','Fri','Sat','Sun'].forEach(d => calendar.append(el('div','weekday',d)));
     dates.forEach(d => {
-      const cell = button('', () => { ui.selected = d; renderSchedule(); renderFocus(); enter($('day-agenda')); }); cell.className = 'calendar-day';
+      const cell = button('', () => { ui.selected = d; renderSchedule(); renderFocus(); enter($('day-agenda')); }); cell.className = 'calendar-day'; cell.dataset.date = d;
       if (d === today()) cell.classList.add('is-today');
       if (d === selected) cell.classList.add('is-selected');
       if (ui.view === 'month' && d.slice(0,7) !== date.slice(0,7)) cell.classList.add('outside');
@@ -271,6 +280,8 @@ function renderSchedule() {
 const OVERDUE_DAYS=7;
 function isOpenPast(o){return o.scheduled_date<today()&&['missed','pending'].includes(o.status)&&taskVisible(o);}
 function overdueRows(){const from=C.addDays(today(),-OVERDUE_DAYS);return db.data.task_occurrences.filter(o=>isOpenPast(o)&&o.scheduled_date>=from).sort((a,b)=>b.scheduled_date.localeCompare(a.scheduled_date)||(b.scheduled_time||'').localeCompare(a.scheduled_time||''));}
+const OLDER_LIMIT=50;
+function olderOverdueRows(){const from=C.addDays(today(),-OVERDUE_DAYS);return db.data.task_occurrences.filter(o=>isOpenPast(o)&&o.scheduled_date<from).sort((a,b)=>b.scheduled_date.localeCompare(a.scheduled_date)).slice(0,OLDER_LIMIT);}
 function olderOverdueCount(){const from=C.addDays(today(),-OVERDUE_DAYS);return db.data.task_occurrences.filter(o=>isOpenPast(o)&&o.scheduled_date<from).length;}
 function renderOverdue() {
   const rows=overdueRows(),older=olderOverdueCount();
@@ -279,11 +290,13 @@ function renderOverdue() {
   $('overdue-heading').textContent=`Overdue · ${rows.length}`;
   $('overdue-detail').textContent=rows.length?`From the last ${OVERDUE_DAYS} days, oldest ${C.dateLabel(rows[rows.length-1].scheduled_date,{weekday:'short'})}.`:'';
   // The Overdue page: the full list with one-at-a-time and all-at-once fixes.
-  $('overdue-intro').textContent=rows.length?`${plural(rows.length,'task')} from the last ${OVERDUE_DAYS} days ${rows.length===1?'wasn’t':'weren’t'} done. Reschedule, move or skip them, one at a time or all at once.`:'Nothing overdue. You’re all caught up.';
-  $('overdue-list').replaceChildren();$('overdue-list').hidden=!rows.length;
-  rows.slice(0,ui.overdue).forEach(o=>{const row=occurrenceRow(o);const flag=row.querySelector('.flag-warn');if(flag&&flag.remove)flag.remove();row.querySelector('.row-copy').append(el('p','due',`Due ${C.dateLabel(o.scheduled_date,{weekday:'short'})}`));const t=taskById(o.task_id);const acts=row.querySelector('.actions');if(acts)acts.replaceChildren(button('Reschedule',()=>rescheduleDialog(o,t),'plain row-action'),...Array.from(acts.children));$('overdue-list').append(row);});
+  $('overdue-intro').textContent=rows.length?`${plural(rows.length,'task')} from the last ${OVERDUE_DAYS} days ${rows.length===1?'wasn’t':'weren’t'} done. Reschedule, move or skip them, one at a time or all at once.`:older?`Nothing from the last ${OVERDUE_DAYS} days. ${plural(older,'older task')} ${older===1?'is':'are'} still open.`:'Nothing overdue. You’re all caught up.';
+  const olderRows=ui.overdueOlder&&older?olderOverdueRows():[];
+  $('overdue-list').replaceChildren();$('overdue-list').hidden=!rows.length&&!olderRows.length;
+  [...rows.slice(0,ui.overdue),...olderRows].forEach(o=>{const row=occurrenceRow(o);const flag=row.querySelector('.flag-warn');if(flag&&flag.remove)flag.remove();row.querySelector('.row-copy').append(el('p','due',`Due ${C.dateLabel(o.scheduled_date,{weekday:'short'})}`));const t=taskById(o.task_id);const acts=row.querySelector('.actions');if(acts)acts.replaceChildren(button('Reschedule',()=>rescheduleDialog(o,t),'plain row-action'),...Array.from(acts.children));$('overdue-list').append(row);});
   $('more-overdue').hidden=rows.length<=ui.overdue;
-  $('overdue-older').textContent=older?`${plural(older,'older task')} (more than ${OVERDUE_DAYS} days ago) ${older===1?'is':'are'} kept in your history and not listed here.`:'';
+  const olderNote=$('overdue-older');olderNote.textContent=older?(ui.overdueOlder?`Showing ${plural(Math.min(older,OLDER_LIMIT),'older task')}${older>OLDER_LIMIT?' of '+older:''} (more than ${OVERDUE_DAYS} days ago). `:`${plural(older,'older task')} (more than ${OVERDUE_DAYS} days ago) ${older===1?'is':'are'} not listed. `):'';
+  if(older)olderNote.append(button(ui.overdueOlder?'Hide Older Tasks':'Review Older Tasks',()=>{ui.overdueOlder=!ui.overdueOlder;renderOverdue();},'plain'));
   ['overdue-reschedule','overdue-reschedule-all','overdue-today-all','overdue-skip-all'].forEach(id=>{const b=$(id);if(b)b.disabled=!rows.length;});
 }
 // Reschedule All: oldest first, at most 3 per day from today, counting only the moved tasks; paused days are skipped.
@@ -366,7 +379,7 @@ function renderGoals(){
   // One grouped list: each row opens the goal; the trailing side shows progress or the streak.
   const group=el('div','list-group goal-list');
   goals.forEach(g=>{
-    const row=button('',()=>openGoal(g),'goal-row');row.dataset.motionKey='goal:'+g.id;
+    const row=button('',()=>openGoal(g),'goal-row');row.dataset.motionKey='goal:'+g.id;row.dataset.goal=g.id;
     const copy=el('span','goal-row-copy');const title=el('span','goal-row-title');title.append(el('span','goal-dot '+goalColor(g.id)),document.createTextNode(g.title));
     copy.append(title,el('span','goal-row-sub',goalSubtitle(g)));
     const trail=el('span','goal-row-trail');
@@ -377,7 +390,7 @@ function renderGoals(){
   list.append(group);
 }
 function buildGoalCard(g){
-    const card = el('article','goal-card'), head = el('div','section-header'), copy = el('div');
+    const card = el('article','goal-card'), head = el('div','section-header'), copy = el('div');card.dataset.goal=g.id;
     const gt=el('h3','goal-title');gt.append(el('span','goal-dot '+goalColor(g.id)),document.createTextNode(' '+g.title));copy.append(gt, el('p','muted',`${names[g.goal_type]} · ${names[g.status]}${g.target_date ? ' · Target '+C.dateLabel(g.target_date,{year:'numeric'}) : ''}`));
     head.append(copy, button('Edit', () => goalDialog(g))); card.append(head);
     if (g.description) card.append(el('p','description',g.description));
@@ -396,7 +409,7 @@ function buildGoalCard(g){
       const milestones = goalMilestones(g.id);
       if (!milestones.length) container.append(el('p','empty','No milestones yet.'));
       milestones.forEach(m => {
-        const row = el('div','item-row'), body = el('div','row-copy'); body.append(el('h4',m.status === 'completed' ? 'done' : '',m.title));
+        const row = el('div','item-row'), body = el('div','row-copy'); row.dataset.milestone=m.id; body.append(el('h4',m.status === 'completed' ? 'done' : '',m.title));
         if (m.description) body.append(el('p','muted',m.description));
         body.append(el('p','muted',`${names[m.status]}${m.target_date ? ' · Target '+C.dateLabel(m.target_date) : ''}${m.completed_at ? ' · Completed '+C.dateLabel(C.localDate(m.completed_at,db.timezone)) : ''}`));
         row.append(body,actions(button(m.status === 'completed' ? 'Mark Incomplete' : 'Complete', () => change(() => db.update('milestones',m.id,{status:m.status === 'completed' ? 'pending' : 'completed',completed_at:m.status === 'completed' ? null : new Date().toISOString()}),'Milestone updated.')),button('Edit',()=>milestoneDialog(g,m)),button('Delete',()=>deleteMilestone(m),'danger-text'))); container.append(row);
@@ -408,7 +421,7 @@ function buildGoalCard(g){
       // Ended schedules (kept for their history after a schedule change) are listed after current ones.
       const ended=t=>Boolean(t.end_date&&t.end_date<today());
       goalTasks.slice().sort((a,b)=>Number(ended(a))-Number(ended(b))).forEach(t => {
-        const row=el('div','item-row'+(ended(t)?' task-ended':'')), body=el('div','row-copy'), milestone=db.data.milestones.find(m=>m.id===t.milestone_id);
+        const row=el('div','item-row'+(ended(t)?' task-ended':'')), body=el('div','row-copy'), milestone=db.data.milestones.find(m=>m.id===t.milestone_id);row.dataset.task=t.id;
         body.append(el('h4','',t.title),el('p','muted',`${recurrenceLabel(t)} · ${timeLabel(t.scheduled_time)}${milestone ? ' · '+milestone.title : ''}`),el('p','muted',`${ended(t)?'Started':'Starts'} ${C.dateLabel(t.start_date,{year:'numeric'})}${t.end_date ? (ended(t)?' · Ended ':' · Ends ')+C.dateLabel(t.end_date,{year:'numeric'}) : ''}`));
         if (t.description) body.append(el('p','muted',t.description));
         row.append(body,actions(button('Edit',()=>taskDialog(g,t)),button('Delete',()=>deleteTask(t),'danger-text')));container.append(row);
@@ -456,9 +469,9 @@ function renderFocus(){
   const checks=$('focus-checkins');checks.replaceChildren();const day=ui.view==='today'?ui.date:ui.selected;
   const avoids=db.data.goals.filter(g=>g.status==='active'&&g.goal_type==='avoidance'&&g.start_date<=day&&!C.pausedOn(day,periodRows(g.id),db.timezone));
   const checkList=el('div','list-group');
-  avoids.forEach(g=>{const row=el('article','rail-row'),record=db.data.avoidance_checkins.find(c=>c.goal_id===g.id&&c.checkin_date===day);
+  avoids.forEach(g=>{const row=el('article','rail-row');row.dataset.goal=g.id;const record=db.data.avoidance_checkins.find(c=>c.goal_id===g.id&&c.checkin_date===day);
     const head=el('div','rail-row-head');head.append(el('h3','',g.title),button('History',()=>{ui.opened.add(g.id+':history');openGoal(g);},'plain small-plain'));
-    row.append(head,el('p','muted',record?names[record.status]:day>today()?'Check in on this date.':'Not checked in'),checkinStrip(g));
+    row.append(head,el('p','muted',record?names[record.status]:day>today()?'Check in on this date.':tierInfo?.look==='restart'?'Ready when you are':'Not checked in'),checkinStrip(g));
     // Quick answers open the normal check-in form with that result chosen, so a saved note is never lost.
     if(day<=today())row.append(record?actions(button('Edit Check-In',()=>checkinDialog(g,day),'plain')):actions(...[['clean','Clean'],['difficult_day','Hard Day'],['relapse','Slipped']].map(([st,label])=>button(label,()=>checkinDialog(g,day,st),'chip'))));
     checkList.append(row);});
@@ -466,12 +479,188 @@ function renderFocus(){
   const list=$('focus-goals');list.replaceChildren();
   const goals=db.data.goals.filter(g=>g.status==='active'&&g.goal_type==='pursuit');
   const goalList=el('div','list-group');
-  goals.slice(0,3).forEach(g=>{const row=el('article','rail-row'),ms=goalMilestones(g.id),next=ms.find(m=>m.status!=='completed'),p=C.progress(ms);
+  goals.slice(0,3).forEach(g=>{const row=el('article','rail-row');row.dataset.goal=g.id;const ms=goalMilestones(g.id),next=ms.find(m=>m.status!=='completed'),p=C.progress(ms);
     const head=el('div','rail-row-head');const title=el('h3','');title.append(el('span','goal-dot '+goalColor(g.id)),document.createTextNode(g.title));head.append(title,button('Open',()=>{ui.opened.add(g.id+':milestones');openGoal(g);},'plain small-plain'));
     row.append(head,el('p','muted',next?`Next: ${next.title}`:p.total?'All milestones done':'No milestones yet'));
     if(p.total){const prog=el('div','rail-progress');prog.append(progressBar(p.percent,'Milestone completion',g.id),el('span','muted',`${p.completed} of ${p.total}`));row.append(prog);}
     goalList.append(row);});
   if(goals.length)list.append(goalList);else list.append(emptyState('No active goals.','',button('New Goal',()=>goalDialog(),'plain')));
+}
+// ---------- How Today looks, by how the person has been doing lately (the rules are in planner-tier.js) ----------
+// steady: lots of green and real numbers. building: a small chart and how close the next finish line is.
+// restart / new: a calm page with one thing to tap; the full plan and earlier tasks are one tap away, never deleted.
+// Only Today (Day view, today's date) changes. Calendar, Goals, Progress, Overdue and history always show everything.
+let tierInfo=null;
+const TIER_CHOICE='flowly-tier-choice';
+function tierChoice(){try{const v=localStorage.getItem(TIER_CHOICE);return ['steady','building','restart'].includes(v)?v:'auto';}catch{return 'auto';}}
+function currentTier(){
+  if(typeof PlannerTier==='undefined'||!db.user||!db.data)return null;
+  let info;try{info=PlannerTier.classify(db.data,today(),db.timezone);}catch{return null;}
+  const choice=tierChoice();let tier=choice;
+  if(choice==='auto'){
+    // Worked out once a day, so the page does not change its look in the middle of a visit.
+    const key='flowly-tier:'+db.user.id;let stored=null;try{stored=JSON.parse(localStorage.getItem(key)||'null');}catch{}
+    const settled=PlannerTier.settle(stored,info.tier,today());tier=settled.tier;
+    if(settled.store){try{localStorage.setItem(key,JSON.stringify(settled.store));}catch{}}
+  }
+  return {...info,computed:info.tier,tier,look:PlannerTier.look(tier)};
+}
+function tierHeading(card,title,copy){card.append(el('h2','tier-title',title));if(copy)card.append(el('p','tier-copy',copy));}
+function tierWeek(info){const days=info.days.slice(-7);return{days,done:days.reduce((n,d)=>n+d.done,0),kept:days.reduce((n,d)=>n+d.kept,0)};}
+const weekdayShort=date=>C.dateLabel(date,{weekday:'short',month:undefined,day:undefined});
+function renderTier(){
+  const card=$('tier-card'),view=$('planning-view');if(!card||!view)return;
+  const info=tierInfo;
+  // The sidebar's "tasks left" number is part of the pressure the calm look removes.
+  if(document.documentElement?.dataset){if(info?.look==='restart')document.documentElement.dataset.calm='true';else delete document.documentElement.dataset.calm;}
+  const onToday=Boolean(info)&&ui.page==='today'&&ui.view==='today'&&ui.date===today();
+  card.replaceChildren();card.hidden=!onToday;
+  if(!onToday){view.removeAttribute('data-look');view.removeAttribute('data-plan');return;}
+  view.setAttribute('data-look',info.look);card.className='tier-card tier-'+info.look;
+  if(info.look==='restart')view.setAttribute('data-plan',ui.calmOpen?'open':'closed');else view.removeAttribute('data-plan');
+  if(info.look==='steady')tierSteady(card,info);else if(info.look==='building')tierBuilding(card,info);else tierRestart(card,info);
+}
+function tierSteady(card,info){
+  const week=tierWeek(info),left=orderedOccurrences(today()).filter(o=>['pending','missed'].includes(o.status)).length,due=checkinsDue(today());
+  const todo=[left?`${plural(left,'task')} left today`:'',due?`${plural(due,'check-in')} to go`:''].filter(Boolean).join(' · ');
+  tierHeading(card,info.streak>=3?'You’re on a roll.':'You’re doing well.',todo?todo+'. Keep it going.':'Everything for today is done. Enjoy it.');
+  const stats=el('div','tier-stats');
+  [[info.streak,info.streak===1?'day in a row':'days in a row'],[week.done,week.done===1?'task done in 7 days':'tasks done in 7 days'],[week.kept,week.kept===1?'check-in kept':'check-ins kept']].filter(([n])=>n>0).forEach(([n,label])=>{const s=el('div','tier-stat');s.append(el('strong','',String(n)),el('span','',label));stats.append(s);});
+  if(stats.children.length)card.append(stats);
+  // The last seven days at a glance; the words are in the label for screen readers.
+  const words={met:'kept',showed:'showed up',missed:'missed',open:'still open',free:'nothing planned'},pips=el('div','tier-pips');
+  pips.setAttribute('role','img');pips.setAttribute('aria-label','Last 7 days: '+week.days.map(d=>weekdayShort(d.date)+' '+words[d.state]).join(', '));
+  week.days.forEach(d=>{const pip=el('span','tier-pip '+d.state);pip.append(el('span','tier-pip-mark'),el('span','tier-pip-day',weekdayShort(d.date)));pips.append(pip);});
+  card.append(pips);
+}
+function tierBuilding(card,info){
+  const week=tierWeek(info);
+  tierHeading(card,'You’re getting there.',week.done+week.kept?[week.done?`${plural(week.done,'task')} done`:'',week.kept?`${plural(week.kept,'check-in')} kept`:''].filter(Boolean).join(' and ')+' in the last 7 days.':'A little each day adds up.');
+  // A small chart: what was done on each of the last seven days.
+  const values=week.days.map(d=>d.done+d.kept),max=Math.max(1,...values),chart=el('div','tier-chart');
+  chart.setAttribute('role','img');chart.setAttribute('aria-label','Done per day, last 7 days: '+week.days.map((d,i)=>weekdayShort(d.date)+' '+values[i]).join(', '));
+  week.days.forEach((d,i)=>{const col=el('span','tier-col'+(d.date===today()?' is-today':'')),bar=el('span','tier-bar'+(values[i]?'':' is-empty'));bar.style.height=Math.max(6,Math.round(values[i]/max*100))+'%';const track=el('span','tier-bar-track');track.append(bar);col.append(track,el('span','tier-col-day',weekdayShort(d.date)));chart.append(col);});
+  card.append(chart);
+  // The nearest finish line, from real numbers: a goal's milestones, else this week's tasks, else a streak.
+  const near=db.data.goals.filter(g=>g.status==='active'&&g.goal_type==='pursuit').map(g=>({g,p:C.progress(goalMilestones(g.id))})).filter(x=>x.p.total&&x.p.completed<x.p.total).sort((a,b)=>b.p.percent-a.p.percent)[0];
+  const next=el('div','tier-next');
+  if(near){const togo=near.p.total-near.p.completed;next.append(el('p','tier-next-copy',`${plural(togo,'milestone')} to go on ${near.g.title}. ${near.p.percent>=50?'Almost there.':near.p.percent>0?'You’re '+near.p.percent+'% of the way.':'The first one gets it moving.'}`),progressBar(near.p.percent,'Milestone completion','tier:'+near.g.id));}
+  else{
+    const start=C.weekStart(today()),rows=db.data.task_occurrences.filter(o=>o.scheduled_date>=start&&o.scheduled_date<=C.addDays(start,6)&&o.status!=='skipped'&&taskVisible(o)),done=rows.filter(o=>o.status==='completed').length;
+    const avoid=db.data.goals.find(g=>g.status==='active'&&g.goal_type==='avoidance'&&g.start_date<=today());
+    if(rows.length){const pct=Math.round(done/rows.length*100);next.append(el('p','tier-next-copy',done===rows.length?`All ${plural(rows.length,'task')} this week are done.`:`${done} of ${plural(rows.length,'task')} done this week. A little more and the week is yours.`),progressBar(pct,'This week’s tasks','tier:week'));}
+    else if(avoid){const s=C.scoreDays(checkinDays(avoid));next.append(el('p','tier-next-copy',s.current?`${plural(s.current,'day')} in a row on ${avoid.title}. Keep it alive today.`:`Check in on ${avoid.title} today to start a new run.`));}
+  }
+  if(next.children.length)card.append(next);
+}
+function tierRestart(card,info){
+  const day=today(),title=info.tier==='new'?'Welcome. Let’s start small.':'It’s okay. Today is a fresh start.';
+  const due=db.data.goals.filter(g=>g.goal_type==='avoidance'&&g.status==='active'&&g.start_date<=day&&!C.pausedOn(day,periodRows(g.id),db.timezone));
+  const waiting=due.filter(g=>!db.data.avoidance_checkins.some(c=>c.goal_id===g.id&&c.checkin_date===day));
+  const rows=orderedOccurrences(day),pending=rows.filter(o=>['pending','missed'].includes(o.status)),doneToday=rows.filter(o=>o.status==='completed').length;
+  const overdue=overdueRows(),older=olderOverdueCount(),act=el('div','tier-action');
+  if(waiting.length){
+    // One tap. The other honest answers sit right beside it, and nothing is assumed.
+    const g=waiting[0];tierHeading(card,title,'One tap is all today needs.');
+    const alt=actions(button('It was hard',()=>change(()=>db.checkin(g,day,'difficult_day',''),'Checked in. A hard day still counts.'),'plain'),button('I slipped',()=>checkinDialog(g,day,'relapse'),'plain'));alt.classList.add('tier-alt');
+    act.append(el('p','tier-for',g.title),button('I stayed on track today',()=>change(()=>db.checkin(g,day,'clean',''),'Checked in. Well done.'),'tier-primary'),alt);
+  }else if(pending.length){
+    const o=pending[0],t=taskById(o.task_id);tierHeading(card,title,'One small thing is enough for today.');
+    act.append(el('p','tier-for',t.title),button('Mark It Done',()=>change(()=>db.update('task_occurrences',o.id,{status:'completed',completed_at:new Date().toISOString()}),'Done. That’s a start.'),'tier-primary'));
+  }else if(doneToday||due.length){
+    // Something was done today: say what, from the saved records.
+    const facts=[];if(doneToday)facts.push(`${plural(doneToday,'task')} done today`);
+    if(due.length){const s=C.scoreDays(checkinDays(due[0]));facts.push(s.current>1?`checked in, ${s.current} days in a row`:'checked in');}
+    // A logged slip is thanked for its honesty, not congratulated.
+    const slipped=due.some(g=>db.data.avoidance_checkins.some(c=>c.goal_id===g.id&&c.checkin_date===day&&c.status==='relapse'));
+    const line=facts.join(' · ');
+    tierHeading(card,slipped?'Thanks for being honest. Tomorrow is a new day.':'That’s today’s step. Well done.',line.charAt(0).toUpperCase()+line.slice(1)+'. See you tomorrow.');
+  }else{
+    const startable=overdue.find(o=>{const t=taskById(o.task_id);return t&&!C.pausedOn(day,periodRows(t.goal_id),db.timezone);});
+    if(startable){
+      // Starting is not finishing: this only puts the task on today's list.
+      const t=taskById(startable.task_id);tierHeading(card,title,'Pick up one thing. The rest can wait.');
+      act.append(el('p','tier-for',t.title),button('Start With This',()=>change(()=>db.update('task_occurrences',startable.id,{scheduled_date:day,status:'pending',completed_at:null}),`“${t.title}” is on today’s list.`),'tier-primary'));
+    }else{tierHeading(card,title,'Choose one small thing to do today.');act.append(button('Pick One Small Thing',quickTask,'tier-primary'));const orion=askOrionButton();if(orion)act.append(orion);}
+  }
+  if(act.children.length)card.append(act);
+  const foot=el('div','tier-foot'),backlog=overdue.length+older;
+  if(backlog)foot.append(button('Earlier Tasks, Whenever You’re Ready',()=>setPage('overdue'),'plain tier-link'));
+  const toggle=button(ui.calmOpen?'Hide Today’s Full Plan':'Show Today’s Full Plan'+(rows.length?` (${rows.length})`:''),()=>{ui.calmOpen=!ui.calmOpen;renderTier();$('tier-card').querySelector('.tier-toggle')?.focus();},'plain tier-link tier-toggle');
+  toggle.setAttribute('aria-expanded',String(Boolean(ui.calmOpen)));toggle.setAttribute('aria-controls','day-agenda');foot.append(toggle);card.append(foot);
+}
+// Settings > Appearance: preview each look, or leave it on Automatic.
+function renderTierChoice(){const box=$('tier-choice');if(!box)return;segmented(box,'data-tier-choice',tierChoice(),choice=>{try{if(choice==='auto')localStorage.removeItem(TIER_CHOICE);else localStorage.setItem(TIER_CHOICE,choice);}catch{}renderTierChoice();if(initialized)render();});}
+// ---------- Points and rank (the rules are in planner-rank.js) ----------
+// Worked out from the saved planner every time it is drawn, so they are always right. When the total goes up, the points
+// just earned fly into the counter in the top bar; reaching a new rank is announced.
+function rankInfo(){if(typeof PlannerRank==='undefined'||!db.data)return null;const t=PlannerRank.total(db.data);return {...t,...PlannerRank.rank(t.points)};}
+// One icon per rank. Fixed interface geometry (no user content), drawn in the rank's colour (currentColor).
+const RANK_ICONS={
+  starter:'<path d="M12 21v-8"/><path d="M12 13c0-4.2 3-6.5 7.5-6.5 0 4.2-3 6.5-7.5 6.5Z" fill="currentColor" fill-opacity=".22"/><path d="M12 15.5c0-3.4-2.4-5.5-6.5-5.5 0 3.4 2.4 5.5 6.5 5.5Z" fill="currentColor" fill-opacity=".22"/><path d="M8 21h8"/>',
+  mover:'<path d="M3 12h7" opacity=".55"/><path d="M5 8h4M5 16h4" opacity=".35"/><path d="m11 6 6 6-6 6"/><path d="m15.5 6 6 6-6 6" opacity=".55"/>',
+  builder:'<rect x="3.5" y="13" width="7.5" height="7.5" rx="1.6" fill="currentColor" fill-opacity=".22"/><rect x="13" y="13" width="7.5" height="7.5" rx="1.6"/><rect x="8.25" y="3.5" width="7.5" height="7.5" rx="1.6" fill="currentColor" fill-opacity=".22"/>',
+  achiever:'<path d="m2.5 20.5 7-11 3.5 5.2 2.6-3.6 5.9 9.4Z" fill="currentColor" fill-opacity=".22"/><path d="M14.5 11V3.5l5 2-5 2"/>',
+  pro:'<path d="M12 2.8c.9 3.4 5.4 5.6 5.4 10.6a5.4 5.4 0 0 1-10.8 0c0-2.4 1.2-4.1 2.6-5.4.3 1.7 1.1 2.8 2.2 3.2.6-3.1-.3-5.7.6-8.4Z" fill="currentColor" fill-opacity=".22"/><path d="M12 20.6c-1.6 0-2.6-1.2-2.6-2.7 0-1.7 1.4-2.6 2.6-4.3 1.2 1.7 2.6 2.6 2.6 4.3 0 1.5-1 2.7-2.6 2.7Z"/>',
+  master:'<path d="M3.5 17.5h17l1-10.5-5.6 4.4L12 4.2l-3.9 7.2L2.5 7Z" fill="currentColor" fill-opacity=".22"/><path d="M4 21h16"/><circle cx="12" cy="13.5" r="1.3" fill="currentColor"/>',
+  legend:'<path d="M7 3.5h10l4.5 5.5L12 20.5 2.5 9Z" fill="currentColor" fill-opacity=".22"/><path d="M2.5 9h19M9 3.5l3 5.5 3-5.5M12 9v11.5"/><path d="M20 1.5v3M18.5 3h3" opacity=".7"/>',
+};
+function rankIcon(key,className='rank-icon'){const wrap=el('span',className);wrap.setAttribute('aria-hidden','true');wrap.innerHTML='<svg viewBox="0 0 24 24">'+(RANK_ICONS[key]||RANK_ICONS.starter)+'</svg>';return wrap;}
+// The profile picture carries a small badge of the rank (sidebar and the phone's Profile tab).
+function rankBadges(info){
+  [$('user-initial'),...Array.from(document.querySelectorAll('.tab-avatar'))].filter(Boolean).forEach(avatar=>{
+    const old=avatar.querySelector('.rank-badge');
+    if(old&&info&&old.dataset.rank===info.key)return;
+    if(old){if(old.remove)old.remove();else if(avatar.children)avatar.children=avatar.children.filter(c=>c!==old);}
+    if(!info)return;
+    const badge=rankIcon(info.key,'rank-badge');badge.dataset.rank=info.key;avatar.append(badge);
+  });
+}
+function renderRank(){
+  const chip=$('rank-chip');if(!chip)return;
+  const info=rankInfo();chip.hidden=!info;rankBadges(info);if(!info)return;
+  const before=ui.points,rankBefore=ui.rankIndex;ui.points=info.points;ui.rankIndex=info.index;
+  chip.dataset.rank=info.key;
+  chip.replaceChildren(rankIcon(info.key,'rank-chip-icon'),el('span','rank-chip-points',String(info.points)));
+  const label=`${info.name}, ${plural(info.points,'point')}.`+(info.next?` ${info.toNext} to ${info.next.name}.`:' Top rank.');
+  chip.setAttribute('aria-label',label+' Open Progress.');chip.title=label;chip.onclick=()=>setPage('progress');
+  if(before===undefined||before===null||info.points<=before)return;
+  if(typeof PlannerFx!=='undefined'&&PlannerFx.points)PlannerFx.points(info.points-before,chip);
+  if(rankBefore!==undefined&&rankBefore!==null&&info.index>rankBefore)rankUp(info);
+}
+// A new rank: confetti in the new rank's colours, and a card with its icon that grows in. It goes away by itself, on a
+// click, or with Escape. Announced to screen readers as a status message.
+let rankUpTimer=0;
+function rankUp(info){
+  clearTimeout(rankUpTimer);
+  let box=$('rank-up');
+  if(!box){box=el('div','rank-up');box.id='rank-up';box.setAttribute('role','status');box.setAttribute('aria-live','polite');document.body.append(box);}
+  box.dataset.rank=info.key;box.hidden=false;
+  const badge=el('div','rank-up-badge');badge.append(rankIcon(info.key,'rank-up-icon'));
+  const copy=el('div','rank-up-copy');copy.append(el('p','rank-up-eyebrow','New rank'),el('p','rank-up-name',info.name),el('p','rank-up-detail',info.next?`${plural(info.points,'point')}. Next: ${info.next.name} at ${info.next.at}.`:`${plural(info.points,'point')}. You’ve reached the top rank.`));
+  box.replaceChildren(badge,copy,button('',()=>hideRankUp(),'rank-up-close'));
+  box.lastChild.setAttribute('aria-label','Close');box.lastChild.append(icon('x'));
+  box.onclick=e=>{if(e.target===box)hideRankUp();};
+  // After the points have flown into the counter (about a second), the celebration starts.
+  const wait=reducedMotion()?0:950;
+  if(typeof PlannerFx!=='undefined'&&PlannerFx.confetti){const chip=$('rank-chip');setTimeout(()=>{try{PlannerFx.confetti(chip,box);}catch{}},wait);}
+  motion(box,[{opacity:0,transform:'translate(-50%,-46%) scale(.86)'},{opacity:1,transform:'translate(-50%,-50%) scale(1.03)',offset:.7},{opacity:1,transform:'translate(-50%,-50%) scale(1)'}],{duration:520,delay:wait,fill:'backwards'});
+  motion(badge,[{transform:'scale(.4) rotate(-25deg)'},{transform:'scale(1.15) rotate(6deg)',offset:.65},{transform:'scale(1) rotate(0)'}],{duration:700,delay:wait+120,fill:'backwards'});
+  rankUpTimer=setTimeout(hideRankUp,wait+5200);
+}
+function hideRankUp(){clearTimeout(rankUpTimer);const box=$('rank-up');if(!box||box.hidden)return;motion(box,[{opacity:1},{opacity:0}],{duration:200}).then(()=>{box.hidden=true;});}
+if(typeof document!=='undefined'&&document.addEventListener)document.addEventListener('keydown',e=>{if(e.key==='Escape')hideRankUp();});
+function rankCard(){
+  const info=rankInfo();if(!info)return null;
+  const card=el('section','rank-card');card.setAttribute('aria-label','Your rank: '+info.name);card.dataset.rank=info.key;
+  const titles=el('div','rank-titles');titles.append(el('div','rank-name',info.name),el('div','rank-points',plural(info.points,'point')));
+  const head=el('div','rank-head');head.append(rankIcon(info.key,'rank-medal'),titles);card.append(head);
+  if(info.next){card.append(progressBar(Math.round(info.progress*100),'Progress to the next rank','rank'),el('p','muted rank-next',`${info.toNext} more to reach ${info.next.name}.`));}
+  else card.append(el('p','muted rank-next','You’ve reached the top rank.'));
+  const P=PlannerRank.POINTS;
+  card.append(el('p','muted small',`Task done +${P.task} · Check-in kept +${P.checkin_clean} (hard day +${P.checkin_hard}) · Milestone +${P.milestone} · Goal finished +${P.goal}. Undoing something takes its points back.`));
+  const ladder=el('ol','rank-ladder');PlannerRank.RANKS.forEach(([name,at],i)=>{const step=el('li','rank-step'+(i<info.index?' is-done':i===info.index?' is-current':' is-locked'));step.dataset.rank=PlannerRank.KEYS[i];step.append(rankIcon(PlannerRank.KEYS[i],'rank-step-icon'),el('span','rank-step-name',name),el('span','rank-step-at',String(at)));if(i===info.index)step.setAttribute('aria-current','true');ladder.append(step);});
+  card.append(ladder);return card;
 }
 // Progress over time. Definitions (so the numbers are predictable):
 // - tasks are grouped by scheduled date in the saved timezone; only days up to today count;
@@ -495,6 +684,7 @@ function renderProgress(){
   const tabs=el('div','segmented progress-range');tabs.setAttribute('role','radiogroup');tabs.setAttribute('aria-label','Period');
   [['week','Week'],['month','Month'],['year','Year']].forEach(([v,label])=>{const b=button(label,()=>{});b.setAttribute('role','radio');b.dataset.range=v;tabs.append(b);});
   segmented(tabs,'data-range',ui.progressRange,v=>{ui.progressRange=v;renderProgress();const again=Array.from($('progress-list').querySelectorAll('[data-range]')).find(b=>b.dataset.range===v);again?.focus();});
+  const rank=rankCard();if(rank)list.append(rank);
   list.append(tabs);
   const {start,end,buckets}=progressRange(ui.progressRange);
   const rows=countedOccurrences(start,end),doneRows=rows.filter(o=>o.status==='completed');
@@ -523,7 +713,7 @@ const spanDays=C.daysBetween(start,end)+1,prevEnd=C.addDays(start,-1),prevStart=
   const all=db.data.goals.filter(g=>g.status!=='abandoned');
   if(!all.length)list.append(emptyState('Progress shows up after you complete a task or check in.','',button('New Goal',()=>goalDialog(),'plain')));
   // Each goal's milestones and consistency, as before.
-  all.forEach(g=>{const section=el('article','progress-goal'),head=el('div','section-header');head.append(el('h2','',g.title),button('View Goal',()=>openGoal(g),'plain'));section.append(head);
+  all.forEach(g=>{const section=el('article','progress-goal'),head=el('div','section-header');section.dataset.goal=g.id;head.append(el('h2','',g.title),button('View Goal',()=>openGoal(g),'plain'));section.append(head);
     if(g.goal_type==='pursuit'){const p=C.progress(goalMilestones(g.id));section.append(el('p','muted',p.total?`${p.completed} of ${p.total} milestones completed · ${p.percent}%`:'Add milestones to track this goal’s progress.'));if(p.total)section.append(progressBar(p.percent,'Milestone completion',g.id));}
     else{const days=checkinDays(g),p=C.scoreDays(days);section.append(el('p','muted',`Consistency ${p.score}/100 · ${p.current}-day streak · Best ${p.longest} days`),progressBar(p.score,'Avoidance consistency score',g.id));
       const strip=el('div','history-strip');days.slice(-28).forEach(d=>{const cell=el('span','history-day '+d.status);cell.title=C.dateLabel(d.checkin_date)+': '+(names[d.status]||d.status);cell.setAttribute('aria-label',cell.title);strip.append(cell);});section.append(strip);
@@ -551,7 +741,7 @@ function confirmChoice(title,copy,label='Confirm',destructive=false){
     $('cancel-confirm').onclick=()=>finish(false);$('accept-confirm').onclick=()=>finish(true);dialog.oncancel=e=>{e.preventDefault();finish(false);};dialog.showModal();if(typeof PlannerMotion!=='undefined')PlannerMotion.spring(dialog,{y:12,scale:.97},360);$('cancel-confirm').focus();
   });
 }
-function celebrate(g){clearTimeout(celebrationTimer);const box=$('celebration');const text=$('celebration-text');if(text)text.textContent=g?`Goal complete: ${g.title}.`:'Goal complete.';box.hidden=false;if(typeof PlannerMotion!=='undefined')PlannerMotion.ripple(box);motion(box,[{opacity:0,translate:'0 14px',scale:.94},{opacity:1,translate:'0 0',scale:1}],{duration:340});celebrationTimer=setTimeout(()=>{box.hidden=true;},4000);}
+function celebrate(g){clearTimeout(celebrationTimer);const box=$('celebration');const text=$('celebration-text');if(text)text.textContent=typeof g==='string'?g:g?`Goal complete: ${g.title}.`:'Goal complete.';box.hidden=false;if(typeof PlannerMotion!=='undefined')PlannerMotion.ripple(box);motion(box,[{opacity:0,translate:'0 14px',scale:.94},{opacity:1,translate:'0 0',scale:1}],{duration:340});celebrationTimer=setTimeout(()=>{box.hidden=true;},4000);}
 
 function recurrenceLabel(t) {
   if(t.recurrence_type==='once')return 'One time';if(t.recurrence_type==='daily')return 'Daily';if(t.recurrence_type==='every_n_days')return `Every ${t.interval_days} days`;
@@ -678,7 +868,9 @@ async function deleteTask(t){if(await confirmChoice('Delete this task?',`Permane
 $('editor-form').addEventListener('submit',async event=>{
   event.preventDefault();if(dialogBusy)return;if(dialogNext){const next=dialogNext,v=values();dialogNext=null;$('editor-dialog').close();next(v);return;}dialogBusy=true;$('editor-error').textContent='';$('save-editor').disabled=true;$('save-editor').textContent='Saving…';
   let saved=false;
-  try{await dialogSave(values());saved=true;await closeDialog($('editor-dialog'));setBusy(true);await refresh();status('Saved.');}
+  // New goals, tasks, milestones and check-ins made in this form arrive with the same dot as Orion's changes.
+  let fx=null;try{fx=typeof PlannerFx!=='undefined'&&PlannerFx.watch?PlannerFx.watch():null;}catch{fx=null;}
+  try{await dialogSave(values());saved=true;await closeDialog($('editor-dialog'));setBusy(true);await refresh();if(fx){try{fx.play();}catch{}}status('Saved.');}
   catch(e){if(saved)status('Saved, but refreshing failed. Click Refresh. '+e.message,true);else $('editor-error').textContent=e.message;}
   finally{dialogBusy=false;$('save-editor').disabled=false;$('save-editor').textContent='Save';setBusy(false);if(!$('editor-dialog').open&&$('detail-dialog').open)$('close-detail').focus();}
 });
@@ -727,6 +919,9 @@ function routeFromHash(){if(!initialized||typeof location==='undefined')return;i
 if(typeof matchMedia==='function'){const wideQuery=matchMedia('(min-width: 1024px)');wideQuery.addEventListener?.('change',()=>{if(!wideSettings())ui.settingsSection=null;renderSettings();});}
 $('settings-back').onclick=()=>{ui.settingsSection=null;renderSettings();document.querySelector('.settings-link')?.focus();};
 renderThemeChoice();
+// ?tier=steady|building|restart previews a look on this device; ?tier=auto goes back to automatic.
+try{const t=new URLSearchParams(location.search).get('tier');if(t){if(['steady','building','restart'].includes(t))localStorage.setItem(TIER_CHOICE,t);else localStorage.removeItem(TIER_CHOICE);}}catch{}
+renderTierChoice();
 document.addEventListener('click',event=>{document.querySelectorAll('.action-menu[open]').forEach(menu=>{if(!menu.contains(event.target))menu.open=false;});});
 document.addEventListener('keydown',event=>{if(event.key==='Escape')document.querySelectorAll('.action-menu[open]').forEach(menu=>menu.open=false);});
 start();
