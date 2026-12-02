@@ -6,12 +6,17 @@
   const DRAFT_ACTIONS = ['create_goal_plan', 'add_to_goal'];
   const DELETE_ACTIONS = ['delete_goal', 'delete_milestone', 'delete_task'];
   // undo_last: "undo the change Orion just made" (voice only; handled by the page, never written as a change itself).
-  const ACTIONS = ['undo_last', 'find_task', 'show_page', 'press_button', 'move_occurrence', 'change_goal_target_date', 'pause_goal', 'resume_goal', 'bulk_change', 'log_checkin', 'set_task_status', ...DRAFT_ACTIONS, ...DELETE_ACTIONS];
+  const ACTIONS = ['undo_last', 'find_task', 'show_page', 'press_button', 'move_occurrence', 'change_goal_target_date', 'pause_goal', 'resume_goal', 'bulk_change', 'log_checkin', 'set_task_status', 'edit_item', 'set_goal_status', ...DRAFT_ACTIONS, ...DELETE_ACTIONS];
+  const OCC_STATUSES = ['pending', 'missed', 'completed', 'skipped'];
+  const GOAL_STATUSES = ['active', 'paused', 'completed', 'abandoned'];
   const isDelete = (p) => DELETE_ACTIONS.includes(p?.action);
   const CHECKIN_RESULTS = ['clean', 'difficult_day', 'relapse'];
-  const MAX_BULK_ITEMS = 60;
+  // Orion may do anything the user can do by hand (full mode); these are safety caps, matching the server's.
+  const MAX_BULK_ITEMS = 500;
   const MAX_HISTORY = 10;
-  const MAX_PROPOSALS = 3;
+  const MAX_PROPOSALS = 10;
+  const MAX_DRAFT_MILESTONES = 50;
+  const MAX_DRAFT_TASKS = 200;
 
   // ---------- reply parsing ----------
   function splitReply(fullText) {
@@ -37,7 +42,7 @@
 
   function validDraft(p) {
     const a = p.after;
-    if (!Array.isArray(a.milestones) || !Array.isArray(a.tasks) || a.milestones.length > 8 || a.tasks.length > 15) return false;
+    if (!Array.isArray(a.milestones) || !Array.isArray(a.tasks) || a.milestones.length > MAX_DRAFT_MILESTONES || a.tasks.length > MAX_DRAFT_TASKS) return false;
     if (!a.milestones.every(m => validDraftItem(m, false)) || !a.tasks.every(t => validDraftItem(t, true))) return false;
     if (new Set(a.milestones.map(m => m.ref)).size !== a.milestones.length || new Set(a.tasks.map(t => t.ref)).size !== a.tasks.length) return false;
     if (p.action === 'create_goal_plan') return Boolean(a.goal && typeof a.goal.title === 'string' && ['pursuit', 'avoidance'].includes(a.goal.goal_type));
@@ -51,10 +56,19 @@
     for (const i of a.items) {
       if (!i || typeof i.occurrence_id !== 'string' || typeof i.task_title !== 'string' || typeof i.goal_id !== 'string' || typeof i.goal_title !== 'string') return false;
       if (!i.before || !i.after || !isDate(i.before.scheduled_date) || !isDate(i.after.scheduled_date)) return false;
-      if (!['pending', 'missed'].includes(i.before.status) || !['pending', 'skipped'].includes(i.after.status)) return false;
+      if (!OCC_STATUSES.includes(i.before.status) || !OCC_STATUSES.includes(i.after.status)) return false;
       if (ids.has(i.occurrence_id)) return false;
       ids.add(i.occurrence_id);
     }
+    return true;
+  }
+
+  function validSchedule(s) {
+    if (!s || typeof s !== 'object' || !['once', 'daily', 'every_n_days', 'weekly'].includes(s.recurrence_type) || !isDate(s.from)) return false;
+    if (s.end_date != null && !isDate(s.end_date)) return false;
+    if (s.scheduled_time != null && !/^\d{2}:\d{2}$/.test(s.scheduled_time)) return false;
+    if (s.recurrence_type === 'every_n_days' && !Number.isInteger(s.interval_days)) return false;
+    if (s.recurrence_type === 'weekly' && !(Array.isArray(s.days_of_week) && s.days_of_week.length && s.days_of_week.every(d => Number.isInteger(d) && d >= 0 && d <= 6))) return false;
     return true;
   }
 
@@ -76,6 +90,16 @@
         (p.before.status === null || [...CHECKIN_RESULTS, 'missed'].includes(p.before.status)) &&
         (p.after.note === null || typeof p.after.note === 'string') && (p.before.note === null || typeof p.before.note === 'string');
     }
+    if (p.action === 'edit_item') {
+      const keys = Object.keys(p.after);
+      return ['goal', 'milestone', 'task'].includes(p.target.kind) && typeof p.target.id === 'string' && typeof p.target.title === 'string' && keys.length > 0 &&
+        keys.every(k => ['title', 'description', 'target_date', 'status', 'milestone_id', 'schedule'].includes(k)) &&
+        (p.after.title === undefined || (typeof p.after.title === 'string' && p.after.title.trim().length > 0)) &&
+        (p.after.target_date === undefined || p.after.target_date === null || isDate(p.after.target_date)) &&
+        (p.after.status === undefined || (p.target.kind === 'milestone' && ['pending', 'completed'].includes(p.after.status))) &&
+        (p.after.schedule === undefined || (p.target.kind === 'task' && validSchedule(p.after.schedule) && Boolean(p.before.schedule) && typeof p.before.schedule === 'object'));
+    }
+    if (p.action === 'set_goal_status') return typeof p.target.goal_id === 'string' && GOAL_STATUSES.includes(p.after.status) && GOAL_STATUSES.includes(p.before.status);
     if (p.action === 'set_task_status') {
       return typeof p.target.occurrence_id === 'string' && ['completed', 'skipped'].includes(p.after.status) &&
         ['pending', 'missed'].includes(p.before.status) && isDate(p.before.scheduled_date);
@@ -353,15 +377,20 @@
     for (const i of items) {
       const label = i.task_title, time = i.before.scheduled_time || null;
       if (dates.includes(i.before.scheduled_date) && !base.some(e => e.key === i.occurrence_id)) before.push({ key: i.occurrence_id, label, time, status: i.before.status, kind: 'changing', date: i.before.scheduled_date });
-      if (i.after.status === 'skipped') {
-        if (dates.includes(i.before.scheduled_date)) after.push({ key: i.occurrence_id + ':skip', label, time, kind: 'skipped', date: i.before.scheduled_date });
+      const inPlace = i.after.scheduled_date === i.before.scheduled_date;
+      if (i.after.status === 'skipped' || (inPlace && i.after.status === 'completed')) {
+        const kind = i.after.status === 'completed' ? 'done' : 'skipped';
+        if (dates.includes(i.before.scheduled_date)) after.push({ key: i.occurrence_id + ':' + kind, label, time, kind, date: i.before.scheduled_date });
+      } else if (inPlace && (i.after.scheduled_time || null) === (i.before.scheduled_time || null)) {
+        if (dates.includes(i.before.scheduled_date)) after.push({ key: i.occurrence_id, label, time, kind: 'moved', date: i.before.scheduled_date });
       } else {
         if (dates.includes(i.before.scheduled_date)) after.push({ key: i.occurrence_id + ':old', label, time, kind: 'ghost', date: i.before.scheduled_date });
         if (dates.includes(i.after.scheduled_date)) after.push({ key: i.occurrence_id, label, time: i.after.scheduled_time || null, kind: 'moved', date: i.after.scheduled_date });
       }
     }
     const skipped = items.filter(i => i.after.status === 'skipped').length;
-    const outside = items.filter(i => !dates.includes(i.before.scheduled_date) || (i.after.status !== 'skipped' && !dates.includes(i.after.scheduled_date))).length;
+    const doneCount = items.filter(i => i.after.status === 'completed' && i.after.scheduled_date === i.before.scheduled_date).length;
+    const outside = items.filter(i => !dates.includes(i.before.scheduled_date) || !dates.includes(i.after.scheduled_date)).length;
     const notes = [];
     if (outside) notes.push(`${outside} change${outside === 1 ? '' : 's'} fall outside the weeks shown.`);
     if (p.after.excluded) notes.push(`${p.after.excluded} task${p.after.excluded === 1 ? ' was' : 's were'} left out because they could not be moved safely.`);
@@ -373,7 +402,9 @@
         before: [{ kind: 'changing', text: 'Will change' }],
         after: skipped === items.length && items.length
           ? [{ kind: 'skipped', text: 'Skipped' }]
-          : [{ kind: 'moved', text: 'New spot' }, { kind: 'ghost', text: 'Where it was' }].concat(skipped ? [{ kind: 'skipped', text: 'Skipped' }] : []),
+          : doneCount === items.length && items.length
+          ? [{ kind: 'done', text: 'Marked done' }]
+          : [{ kind: 'moved', text: 'New spot' }, { kind: 'ghost', text: 'Where it was' }].concat(skipped ? [{ kind: 'skipped', text: 'Skipped' }] : [], doneCount ? [{ kind: 'done', text: 'Marked done' }] : []),
       },
     }, dates, before, after), snap);
   }
@@ -434,7 +465,7 @@
     return null;
   }
 
-  const api = { SEPARATOR, ACTIONS, MAX_HISTORY, MAX_PROPOSALS, splitReply, visibleText, parseReply, historyEntry, trimHistory, buildPreview, shortDate, isDraft, recurrenceText, chosenItems, historyState, isBulk, chosenBulk, MAX_BULK_ITEMS, checkinImpact, isDelete, DELETE_ACTIONS };
+  const api = { SEPARATOR, ACTIONS, MAX_HISTORY, MAX_PROPOSALS, MAX_DRAFT_MILESTONES, MAX_DRAFT_TASKS, splitReply, visibleText, parseReply, historyEntry, trimHistory, buildPreview, shortDate, isDraft, recurrenceText, chosenItems, historyState, isBulk, chosenBulk, MAX_BULK_ITEMS, checkinImpact, isDelete, DELETE_ACTIONS };
   root.AiCore = api;
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
 })(typeof globalThis !== 'undefined' ? globalThis : window);

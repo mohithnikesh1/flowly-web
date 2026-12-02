@@ -11,14 +11,17 @@
   // Spoken requests whose small changes may still be applying. AiAssistant.cancel() (End, Stop talking, talking over Orion)
   // cancels all of them, so nothing more applies without a popup, even after the reply has finished streaming.
   const voiceTurns = new Set();
-  // The change Orion made in the latest spoken request ({ proposal, entry, at }); a spoken request makes at most one change.
-  // Spoken "undo" and "that's wrong, do X instead" reverse this one, never an older or typed change.
+  // The changes Orion made in the latest spoken request ({ proposal, entry, at, changes: [{ proposal, entry }] }); a spoken
+  // request makes up to three. Spoken "undo" and "that's wrong, do X instead" reverse all of them, never an older or typed change.
   let lastVoiceChange = null;
+  const MAX_VOICE_CHANGES = 3;
+  // Bulk changes bigger than this are shown for review even by voice.
+  const VOICE_BULK_LIMIT = 10;
   const VOICE_UNDO_WINDOW_MS = 15 * 60 * 1000;
 
   // By voice, every change except deleting applies straight away (logged, with Undo), unless the server had to guess the day.
   // Deletions and guessed days open the review popup. "undo_last" isn't a change: it is handled on its own.
-  const autoApplies = (p) => !AiCore.isDelete(p) && !p?.inferred_day && p?.action !== 'undo_last';
+  const autoApplies = (p) => !AiCore.isDelete(p) && !p?.inferred_day && p?.action !== 'undo_last' && !(AiCore.isBulk(p) && (p.after?.items?.length || 0) > VOICE_BULK_LIMIT);
   // Changes and undos run one at a time, in order, so an undo always waits for a change that is still being saved.
   let opChain = Promise.resolve();
   const exclusive = (fn) => { const run = opChain.then(fn, fn); opChain = run.catch(() => {}); return run; };
@@ -192,12 +195,14 @@
         <div class="dialog-actions">
           <button type="button" id="ai-review-cancel" autofocus>Cancel</button>
           <button type="button" id="ai-review-archive" hidden>Archive Instead</button>
+          <button type="button" id="ai-review-apply-all" hidden>Apply All</button>
           <button type="button" id="ai-review-apply" class="primary">Apply Change</button>
         </div>
       </div>`;
     document.body.appendChild(dialog);
     dialog.querySelector('#ai-review-cancel').addEventListener('click', () => dialog.close('cancel'));
     dialog.querySelector('#ai-review-archive').addEventListener('click', () => dialog.close('archive'));
+    dialog.querySelector('#ai-review-apply-all').addEventListener('click', () => dialog.close('apply_all'));
     dialog.querySelector('#ai-review-apply').addEventListener('click', () => dialog.close('apply'));
     return dialog;
   }
@@ -307,9 +312,7 @@
           onChange();
         });
         const text = el('span', 'ai-draft-text');
-        const where = i.after.status === 'skipped'
-          ? `${C.dateLabel(i.before.scheduled_date)} · will be skipped`
-          : `${C.dateLabel(i.before.scheduled_date)} → ${C.dateLabel(i.after.scheduled_date)}`;
+        const where = bulkWhere(i, (d) => C.dateLabel(d));
         text.append(el('span', 'ai-draft-title', i.task_title), el('span', 'muted small', where));
         label.append(cb, text);
         group.append(label);
@@ -373,11 +376,22 @@
     container.replaceChildren(box);
   }
 
+  // What happens to one day of a bulk change, e.g. "Tue 17 → Thu 19" or "Tue 17 · will be skipped".
+  function bulkWhere(i, label) {
+    const same = i.after.scheduled_date === i.before.scheduled_date;
+    const timeMoved = (i.after.scheduled_time || null) !== (i.before.scheduled_time || null);
+    if (same && i.after.status === 'skipped') return `${label(i.before.scheduled_date)} · will be skipped`;
+    if (same && i.after.status === 'completed') return `${label(i.before.scheduled_date)} · will be marked done`;
+    if (same && !timeMoved && ['completed', 'skipped'].includes(i.before.status)) return `${label(i.before.scheduled_date)} · back to not done`;
+    const at = timeMoved && i.after.scheduled_time ? ` at ${shortTime(i.after.scheduled_time)}` : '';
+    return `${label(i.before.scheduled_date)} → ${label(i.after.scheduled_date)}${at}${i.after.status === 'completed' ? ', done' : i.after.status === 'skipped' ? ', skipped' : ''}`;
+  }
+
   // One line per moved or skipped day, e.g. "Read chapter 4: Tue 17 → Thu 19".
   function changeLines(p) {
     const day = (d) => (d ? new Date(d + 'T00:00:00Z').toLocaleDateString('en-US', { weekday: 'short', day: 'numeric', timeZone: 'UTC' }) : '');
     if (p.action === 'move_occurrence') return [`${p.target.task_title}: ${day(p.before.scheduled_date)} → ${day(p.after.scheduled_date)}`];
-    if (AiCore.isBulk(p)) return (p.after.items || []).map((i) => `${i.task_title}: ${day(i.before.scheduled_date)} → ${i.after.status === 'skipped' ? 'skipped' : day(i.after.scheduled_date)}`);
+    if (AiCore.isBulk(p)) return (p.after.items || []).map((i) => `${i.task_title}: ${bulkWhere(i, day)}`);
     return [];
   }
   // Shows one proposal and resolves to { decision: 'apply' | 'cancel', selection } (Escape counts as cancel).
@@ -401,6 +415,9 @@
     $('#ai-review-apply').disabled = deleting;
     $('#ai-review-apply').className = deleting ? 'primary destructive' : 'primary';
     $('#ai-review-archive').hidden = !(deleting && proposal.target.kind === 'goal');
+    // Several suggestions: approve this one and every later one at once (deletions still ask on their own).
+    $('#ai-review-apply-all').hidden = deleting || total < 2 || index >= total - 1;
+    $('#ai-review-apply-all').textContent = `Apply All ${total - index}`;
     dialog.querySelector('.ai-review-notice').textContent = AiCore.isDraft(proposal) ? 'Nothing is created until you press Create Selected.' : bulk ? 'Nothing changes until you press the Apply button.' : checkin ? 'Nothing is saved until you press “Save check-in”.' : deleting ? 'Nothing is deleted until you tick the box and press Delete.' : 'Nothing changes until you press Apply.';
 
     const snap = plannerSnapshot();
@@ -472,7 +489,7 @@
     return new Promise(resolve => {
       const onClose = () => {
         dialog.removeEventListener('close', onClose);
-        resolve({ decision: ['apply', 'archive'].includes(dialog.returnValue) ? dialog.returnValue : 'cancel', selection });
+        resolve({ decision: ['apply', 'archive', 'apply_all'].includes(dialog.returnValue) ? dialog.returnValue : 'cancel', selection });
       };
       dialog.returnValue = '';
       dialog.addEventListener('close', onClose);
@@ -538,24 +555,38 @@
   // Undoes the change Orion made in the latest spoken request. Checks the change log first, so a change already undone (from
   // Settings or the chat's Undo button) or past its window is never undone twice. guard: stop if voice mode was stopped.
   // Returns { ok, summary, reason, cancelled }; reason 'nothing' when there is no spoken change to undo.
+  // The spoken request's changes, newest last; proposal/entry point at the newest one.
+  function voiceChangeOf(changes) { const last = changes[changes.length - 1]; return { proposal: last.proposal, entry: last.entry, at: Date.now(), changes }; }
+  function forgetVoiceChange(entry) {
+    if (!lastVoiceChange) return;
+    const rest = (lastVoiceChange.changes || []).filter(c => c.entry !== entry);
+    lastVoiceChange = rest.length ? { ...voiceChangeOf(rest), at: lastVoiceChange.at } : null;
+  }
+
   function undoVoiceChange(guard) {
     return exclusive(async () => {
       const target = lastVoiceChange;
       if (!target) return { ok: false, reason: 'nothing' };
       if (Date.now() - target.at > VOICE_UNDO_WINDOW_MS) { lastVoiceChange = null; return { ok: false, reason: 'nothing' }; }
-      const { data: row, error } = await aiClient.from('ai_change_log').select('id, undone_at, undo_expires_at').eq('id', target.entry.id).maybeSingle();
-      if (error) return { ok: false, summary: target.proposal.summary, reason: "I couldn't check the change history just now. Please try again." };
-      if (!row || row.undone_at || (row.undo_expires_at && Date.parse(row.undo_expires_at) < Date.now())) {
-        lastVoiceChange = null;
-        return { ok: false, summary: target.proposal.summary, reason: 'That change was already undone, or is too old to undo.' };
-      }
+      const all = (target.changes || [{ proposal: target.proposal, entry: target.entry }]).slice().reverse(); // newest first
+      const summary = all.map(c => c.proposal.summary).reverse().join('; ');
+      const { data: rows, error } = await aiClient.from('ai_change_log').select('id, undone_at, undo_expires_at').in('id', all.map(c => c.entry.id));
+      if (error) return { ok: false, summary, reason: "I couldn't check the change history just now. Please try again." };
+      const live = all.filter(c => { const row = (rows || []).find(r => r.id === c.entry.id); return row && !row.undone_at && !(row.undo_expires_at && Date.parse(row.undo_expires_at) < Date.now()); });
+      if (!live.length) { lastVoiceChange = null; return { ok: false, summary, reason: 'That change was already undone, or is too old to undo.' }; }
       if (guard && !guard()) return { ok: false, cancelled: true, reason: 'Voice mode was stopped, so nothing was undone.' };
-      const r = await undoEntry(target.proposal, target.entry, { guard });
-      if (r.cancelled) return { ok: false, cancelled: true, reason: r.reason };
-      if (r.ok || r.final) lastVoiceChange = null;
-      if (r.ok) { target.entry.markUndone?.(); addPlainMessage('assistant', `Undone by voice: ${target.proposal.summary}`); }
-      else if (r.final) addPlainMessage('assistant', `I couldn't fully undo "${target.proposal.summary}". ${r.reason} Please check Settings, Change history.`);
-      return { ok: r.ok, summary: target.proposal.summary, reason: r.reason };
+      let ok = true, reason = '';
+      for (const c of live) {
+        const r = await undoEntry(c.proposal, c.entry, { guard });
+        if (r.cancelled) return { ok: false, cancelled: true, reason: r.reason };
+        if (r.ok) { c.entry.markUndone?.(); addPlainMessage('assistant', `Undone by voice: ${c.proposal.summary}`); forgetVoiceChange(c.entry); }
+        else {
+          ok = false; reason = r.reason;
+          if (r.final) { addPlainMessage('assistant', `I couldn't fully undo "${c.proposal.summary}". ${r.reason} Please check Settings, Change history.`); forgetVoiceChange(c.entry); }
+          break;
+        }
+      }
+      return { ok, summary, reason };
     });
   }
 
@@ -580,7 +611,7 @@
     undoButton.addEventListener('click', async () => {
       undoButton.disabled = true;
       const r = await undoEntry(proposal, entry);
-      if (lastVoiceChange?.entry === entry && (r.ok || r.final)) lastVoiceChange = null;
+      if (lastVoiceChange && (r.ok || r.final)) forgetVoiceChange(entry);
       if (r.ok) undone();
       else { note.textContent = r.reason; if (r.final) undoButton.remove(); else undoButton.disabled = false; }
     });
@@ -620,26 +651,35 @@
         return { applied, results };
       }
       const later = [];
-      let autoUsed = false; // one change per spoken turn (the server sends at most one; this is a second line of defence)
+      let autoUsed = 0; // up to three changes per spoken turn (the server sends at most three; this is a second line of defence)
+      let turnChanges = [], turnBroken = false;
       for (const p of proposals) {
-        if (!autoApplies(p) || !guard() || autoUsed) { later.push(p); continue; }
-        autoUsed = true;
+        if (!autoApplies(p) || !guard() || autoUsed >= MAX_VOICE_CHANGES) { later.push(p); continue; }
+        autoUsed++;
         const r = await exclusive(() => applyProposal(p, p.action === 'log_checkin' ? { includeNote: true } : null, { guard }));
         if (r.cancelled) { later.push(p); continue; }
         // A saved change always replaces the undo target: with no log entry there is nothing safe to undo by voice,
-        // so "undo" must not reach back to an older change.
-        if (r.committed) { lastVoiceChange = r.entry ? { proposal: p, entry: r.entry, at: Date.now() } : null; applied.add(p); }
+        // so "undo" must not reach back to an older change (or undo only part of this request).
+        if (r.committed) {
+          applied.add(p);
+          if (r.entry && !turnBroken) turnChanges.push({ proposal: p, entry: r.entry });
+          else { turnBroken = true; turnChanges = []; }
+          lastVoiceChange = turnChanges.length ? voiceChangeOf(turnChanges) : null;
+        }
         emit('ai-change-applied', { ok: r.ok, summary: p.summary, reason: r.reason || '', noUndo: Boolean(r.committed && !r.entry) });
       }
       proposals = later;
     }
     proposals = proposals.filter(p => p.action !== 'undo_last'); // only meaningful by voice
+    let applyRest = false; // "Apply All": the rest are applied without their own popup (deletions still ask)
     for (let i = 0; i < proposals.length; i++) {
       const p = proposals[i];
-      const { decision, selection } = await showReview(p, i, proposals.length);
-      if (decision === 'apply') {
+      const auto = applyRest && !AiCore.isDelete(p);
+      const { decision, selection } = auto ? { decision: 'apply', selection: p.action === 'log_checkin' ? { includeNote: true } : null } : await showReview(p, i, proposals.length);
+      if (decision === 'apply_all') applyRest = true;
+      if (decision === 'apply' || decision === 'apply_all') {
         const r = await exclusive(() => applyProposal(p, selection));
-        if (turn && r.committed) lastVoiceChange = r.entry ? { proposal: p, entry: r.entry, at: Date.now() } : null;
+        if (turn && r.committed) lastVoiceChange = r.entry ? voiceChangeOf([{ proposal: p, entry: r.entry }]) : null;
         results.push({ summary: p.summary, outcome: r.ok ? 'applied' : 'failed', reason: r.reason || '' });
       } else if (decision === 'archive') {
         await archiveInstead(p);
@@ -810,7 +850,7 @@
           Authorization: `Bearer ${session.access_token}`,
           apikey: SUPABASE_PUBLISHABLE_KEY,
         },
-        body: JSON.stringify({ message, history: AiCore.trimHistory(chatHistory), supports_proposals: true, supports_find: Boolean(window.OrionPoint), supports_press: Boolean(window.OrionPoint?.press), ...(voice ? { voice: true } : {}), ...(turn?.afterUndo ? { after_undo: true } : {}) }),
+        body: JSON.stringify({ message, history: AiCore.trimHistory(chatHistory), supports_proposals: true, supports_find: Boolean(window.OrionPoint), supports_press: Boolean(window.OrionPoint?.press), supports_full: true, ...(voice ? { voice: true } : {}), ...(turn?.afterUndo ? { after_undo: true } : {}) }),
         signal: aborter.signal,
       });
 

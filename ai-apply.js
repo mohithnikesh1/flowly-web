@@ -38,7 +38,6 @@
       if (occ.status !== p.before.status || occ.scheduled_date !== p.before.scheduled_date || !sameTime(occ.scheduled_time, p.before.scheduled_time)) fail(STALE);
       const date = p.after.scheduled_date;
       core.parseDate(date);
-      if (date < today) fail('The new date is now in the past. Nothing was changed.');
       if (core.pausedOn(date, periodsOf(goal.id), timezone)) fail('The new date falls in a paused period. Nothing was changed.');
       return { occ, task, goal };
     }
@@ -60,7 +59,6 @@
       const goal = task && data.goals.find(g => g.id === task.goal_id);
       if (!task || !goal || task.status !== 'active' || goal.status !== 'active') fail('That task or its goal is no longer active. Nothing was changed.');
       if (occ.status !== p.before.status || occ.scheduled_date !== p.before.scheduled_date) fail(STALE);
-      if (occ.scheduled_date > today) fail('That task is scheduled in the future. Nothing was changed.');
       return { occ };
     }
     const goal = data.goals.find(g => g.id === p.target.goal_id);
@@ -73,7 +71,7 @@
       if (date < today || (goal.start_date && date < goal.start_date)) fail('The new target date is no longer valid. Nothing was changed.');
       return { goal };
     }
-    if (p.action === 'pause_goal' || p.action === 'resume_goal') {
+    if (p.action === 'pause_goal' || p.action === 'resume_goal' || p.action === 'set_goal_status') {
       if (goal.status !== p.before.status) fail(STALE);
       return { goal };
     }
@@ -85,6 +83,7 @@
     if (entry.undone_at) fail('This change was already undone.');
     if (entry.undo_expires_at && Date.parse(entry.undo_expires_at) < Date.now()) fail(`The ${UNDO_HOURS}-hour Undo window has passed.`);
     if (isDraft(entry.action)) return checkUndoDraft(entry, data);
+    if (entry.action === 'edit_item') return checkUndoEdit(entry, data);
     if (isDeleteAction(entry.action)) return checkUndoDelete(entry, data);
     if (entry.action === 'bulk_change') return checkUndoBulk(entry, data);
     const a = entry.after_state;
@@ -142,7 +141,7 @@
     } else {
       const goal = data.goals.find(x => x.id === p.target.goal_id);
       if (!goal) fail('That goal no longer exists. Nothing was created.');
-      if (goal.status !== 'active') fail('That goal is no longer active. Nothing was created.');
+      if (!['active', 'paused'].includes(goal.status)) fail('That goal is no longer active. Nothing was created.');
       if (!chosen.milestones.length && !chosen.tasks.length) fail('Nothing is selected. Nothing was created.');
       for (const t of chosen.tasks) {
         if (t.milestone_id && !(data.milestones || []).some(m => m.id === t.milestone_id && m.goal_id === goal.id)) fail(`The milestone for “${t.title}” no longer exists. Nothing was created.`);
@@ -150,7 +149,7 @@
     }
     for (const m of chosen.milestones) if (m.target_date && early(m.target_date)) fail(`The date for milestone “${m.title}” is now in the past. Ask the assistant for a fresh plan. Nothing was created.`);
     for (const t of chosen.tasks) {
-      if (early(t.start_date)) fail(`“${t.title}” would start in the past. Ask the assistant for a fresh plan. Nothing was created.`);
+      core.parseDate(t.start_date);
       core.recurrence({ ...t, id: 'check' }, t.start_date); // throws if the schedule is invalid
     }
   }
@@ -204,7 +203,7 @@
       if (!occ) fail(STALE_BULK);
       const task = data.tasks.find(t => t.id === occ.task_id);
       const goal = task && data.goals.find(g => g.id === task.goal_id);
-      if (!task || !goal || task.status !== 'active' || goal.status !== 'active') fail('One of these tasks or its goal is no longer active. Nothing was changed.');
+      if (!task || !goal) fail('One of these tasks or its goal no longer exists. Nothing was changed.');
       if (occ.status !== i.before.status || occ.scheduled_date !== i.before.scheduled_date || !sameTime(occ.scheduled_time, i.before.scheduled_time)) fail(STALE_BULK);
       if (i.after.status === 'pending') {
         core.parseDate(i.after.scheduled_date);
@@ -225,11 +224,40 @@
       const occ = data.task_occurrences.find(o => o.id === a.id);
       if (!occ) continue; // deleted by the user since
       const b = before.get(a.id);
-      if (occ.scheduled_date === b.scheduled_date && occ.status === b.status) continue; // already restored
+      if (occ.scheduled_date === b.scheduled_date && occ.status === b.status && sameTime(occ.scheduled_time, b.scheduled_time)) continue; // already restored
       if (occ.scheduled_date !== a.scheduled_date || occ.status !== a.status || !sameTime(occ.scheduled_time, a.scheduled_time)) fail('Some of these tasks were changed after the AI moved them, so Undo was not applied. Nothing was changed.');
       todo.push({ occ, a, b });
     }
     return { todo };
+  }
+
+  // ---------- editing a goal, milestone or task ----------
+  const EDIT_TABLE = { goal: 'goals', milestone: 'milestones', task: 'tasks' };
+  const norm = (key, v) => (key === 'scheduled_time' ? time5(v) : v ?? null);
+  const SCHEDULE_KEYS = ['recurrence_type', 'interval_days', 'days_of_week', 'scheduled_time', 'end_date'];
+  const scheduleOf = (t) => ({ recurrence_type: t.recurrence_type, interval_days: t.interval_days ?? null, days_of_week: t.days_of_week ?? null, scheduled_time: time5(t.scheduled_time), end_date: t.end_date ?? null });
+  const sameSchedule = (a, b) => a.recurrence_type === b.recurrence_type && sameNull(a.interval_days, b.interval_days) && sameDays(a.days_of_week, b.days_of_week) && sameNull(time5(a.scheduled_time), time5(b.scheduled_time)) && sameNull(a.end_date, b.end_date);
+
+  // Undo is allowed while the item is still as the AI left it (and, for a new schedule, no new day has been finished).
+  function checkUndoEdit(entry, data) {
+    const b = entry.before_state, a = entry.after_state;
+    const row = (data[EDIT_TABLE[b.kind]] || []).find(r => r.id === entry.target_id);
+    if (!row) fail('That item no longer exists, so there is nothing to undo.');
+    const changed = 'This item has been edited since the AI changed it, so Undo was not applied.';
+    for (const [k, v] of Object.entries(a.fields || {})) if (k !== 'completed_at' && !sameNull(norm(k, row[k]), norm(k, v))) fail(changed);
+    if (a.schedule) {
+      if (!sameSchedule(row, a.schedule.task)) fail(changed);
+      const known = new Set(b.schedule.ownIds);
+      const fresh = data.task_occurrences.filter(o => o.task_id === row.id && !known.has(o.id));
+      if (fresh.some(o => !['pending', 'missed'].includes(o.status))) fail('Some days of the new schedule were already completed or skipped, so Undo was not applied. It would erase your history.');
+      let created = null;
+      if (a.schedule.createdTaskId) {
+        created = data.tasks.find(t => t.id === a.schedule.createdTaskId) || null;
+        if (created && data.task_occurrences.some(o => o.task_id === created.id && !['pending', 'missed'].includes(o.status))) fail('Some days of the new schedule were already completed or skipped, so Undo was not applied. It would erase your history.');
+      }
+      return { row, fresh, created };
+    }
+    return { row, fresh: [], created: null };
   }
 
   // ---------- deletion with a saved copy for Undo ----------
@@ -414,7 +442,9 @@
 
 
     async function setOccurrence(id, from, to) {
-      let q = client.from('task_occurrences').update({ scheduled_date: to.scheduled_date, status: to.status, completed_at: null }).eq('id', id).eq('user_id', db.user.id).eq('status', from.status);
+      const changes = { scheduled_date: to.scheduled_date, status: to.status, completed_at: to.status === 'completed' ? new Date().toISOString() : null };
+      if (to.scheduled_time !== undefined) changes.scheduled_time = to.scheduled_time || null;
+      let q = client.from('task_occurrences').update(changes).eq('id', id).eq('user_id', db.user.id).eq('status', from.status);
       q = match(q, 'scheduled_date', from.scheduled_date);
       const { data: rows, error } = await q.select('id');
       if (error) fail(error.message);
@@ -428,7 +458,14 @@
       stopIfCancelled(opts);
       const done = [];
       try {
-        for (const i of items) { await setOccurrence(i.occurrence_id, i.before, i.after); done.push(i); }
+        // Ten at a time: hundreds of days stay quick, and a problem stops the rest straight away.
+        for (let n = 0; n < items.length; n += 10) {
+          const batch = items.slice(n, n + 10);
+          const results = await Promise.allSettled(batch.map(i => setOccurrence(i.occurrence_id, i.before, i.after)));
+          results.forEach((r, k) => { if (r.status === 'fulfilled') done.push(batch[k]); });
+          const failed = results.find(r => r.status === 'rejected');
+          if (failed) throw failed.reason;
+        }
       } catch (error) {
         let leftover = false;
         for (const i of done.reverse()) { try { await setOccurrence(i.occurrence_id, i.after, i.before); } catch { leftover = true; } }
@@ -448,7 +485,85 @@
 
     async function undoBulk(entry, data) {
       const { todo } = checkUndoBulk(entry, data);
-      for (const t of todo) await setOccurrence(t.occ.id, { scheduled_date: t.a.scheduled_date, status: t.a.status }, { scheduled_date: t.b.scheduled_date, status: t.b.status });
+      for (let n = 0; n < todo.length; n += 10) {
+        await Promise.all(todo.slice(n, n + 10).map(t => setOccurrence(t.occ.id, { scheduled_date: t.a.scheduled_date, status: t.a.status }, { scheduled_date: t.b.scheduled_date, scheduled_time: t.b.scheduled_time ?? null, status: t.b.status })));
+      }
+    }
+
+    // Edits one goal, milestone or task. A task's new schedule uses the planner's own schedule change (the same as by hand).
+    async function applyEdit(p, opts) {
+      const data = await db.read();
+      const kind = p.target.kind, table = EDIT_TABLE[kind], uid = db.user.id, today = core.today(db.timezone);
+      const row = (data[table] || []).find(r => r.id === p.target.id);
+      if (!row) fail('That item no longer exists. Nothing was changed.');
+      const keys = Object.keys(p.after).filter(k => k !== 'schedule');
+      for (const k of keys) if (!sameNull(norm(k, row[k]), norm(k, p.before[k]))) fail(STALE);
+      if (p.after.milestone_id && !(data.milestones || []).some(m => m.id === p.after.milestone_id && m.goal_id === row.goal_id)) fail('That milestone no longer exists. Nothing was changed.');
+      let plan = null, own = [];
+      const taskBefore = kind === 'task' ? scheduleOf(row) : null; // taken before anything is written (the row may be updated in place)
+      if (p.after.schedule) {
+        if (!sameSchedule(row, p.before.schedule)) fail(STALE);
+        const from = p.after.schedule.from < today ? today : p.after.schedule.from;
+        // A task with days already finished is split; the split can only start after the task's first day, so start there.
+        const start = from <= row.start_date ? core.addDays(row.start_date, 1) : from;
+        try { plan = core.scheduleChange(row, p.after.schedule, from, data.task_occurrences, today); }
+        catch (error) { if (start === from) throw error; plan = core.scheduleChange(row, p.after.schedule, start, data.task_occurrences, today); }
+        own = data.task_occurrences.filter(o => o.task_id === row.id).map(o => ({ ...o })); // copies, taken before anything changes
+      }
+      stopIfCancelled(opts);
+      const update = {};
+      for (const k of keys) update[k] = p.after[k];
+      if (kind === 'milestone' && 'status' in update) update.completed_at = update.status === 'completed' ? new Date().toISOString() : null;
+      const fieldsBefore = Object.fromEntries(Object.keys(update).map(k => [k, row[k] ?? null]));
+      if (Object.keys(update).length) {
+        let q = client.from(table).update(update).eq('id', row.id).eq('user_id', uid);
+        for (const k of keys) if (k !== 'scheduled_time') q = match(q, k, row[k] ?? null);
+        const { data: rows, error } = await q.select('id');
+        if (error) fail(error.message);
+        one(rows, STALE);
+      }
+      let created = null;
+      if (plan && plan.kind !== 'none') {
+        if (plan.newTask) Object.assign(plan.newTask, { title: update.title ?? row.title, description: ('description' in update ? update.description : row.description) ?? null, milestone_id: ('milestone_id' in update ? update.milestone_id : row.milestone_id) ?? null });
+        try { created = await db.changeSchedule({ ...row, ...update }, plan); }
+        catch (error) {
+          if (Object.keys(update).length) await client.from(table).update(fieldsBefore).eq('id', row.id).eq('user_id', uid).then(() => {}, () => {});
+          fail(`${error.message} Nothing was changed.`);
+        }
+      }
+      const removed = plan ? own.filter(o => plan.removeIds.includes(o.id)) : [];
+      const retimed = plan ? own.filter(o => (plan.retimeIds || []).includes(o.id)).map(o => ({ id: o.id, scheduled_time: o.scheduled_time ?? null })) : [];
+      const taskAfter = plan ? { ...taskBefore, ...(plan.taskUpdate || {}), ...(plan.oldUpdate || {}) } : null;
+      const before = { kind, fields: fieldsBefore, schedule: plan ? { task: taskBefore, ownIds: own.map(o => o.id), removed, retimed } : null };
+      const after = { fields: update, schedule: plan ? { task: taskAfter, createdTaskId: created?.id || null } : null };
+      const result = await logChange('edit_item', row.id, p.summary, before, after);
+      return { ...result, firstDate: plan ? (plan.from || null) : null };
+    }
+
+    async function undoEdit(entry, data) {
+      const b = entry.before_state, uid = db.user.id;
+      const { row, fresh, created } = checkUndoEdit(entry, data);
+      if (b.schedule) {
+        if (created) await db.remove('tasks', created.id);
+        const freshIds = fresh.map(o => o.id);
+        for (let n = 0; n < freshIds.length; n += 200) {
+          const { error } = await client.from('task_occurrences').delete().in('id', freshIds.slice(n, n + 200)).eq('user_id', uid).in('status', ['pending', 'missed']);
+          if (error) fail(error.message);
+        }
+        const t = b.schedule.task;
+        const { error: taskError } = await client.from('tasks').update({ recurrence_type: t.recurrence_type, interval_days: t.interval_days, days_of_week: t.days_of_week, scheduled_time: t.scheduled_time, end_date: t.end_date }).eq('id', row.id).eq('user_id', uid);
+        if (taskError) fail(taskError.message);
+        const back = b.schedule.removed || [];
+        for (let n = 0; n < back.length; n += 200) {
+          const { error } = await client.from('task_occurrences').upsert(back.slice(n, n + 200), { onConflict: 'id' });
+          if (error) fail(`${error.message} Part of the schedule may not be back; please check this task.`);
+        }
+        for (const r of b.schedule.retimed || []) await client.from('task_occurrences').update({ scheduled_time: r.scheduled_time }).eq('id', r.id).eq('user_id', uid).eq('status', 'pending');
+      }
+      if (Object.keys(b.fields || {}).length) {
+        const { error } = await client.from(EDIT_TABLE[b.kind]).update(b.fields).eq('id', row.id).eq('user_id', uid);
+        if (error) fail(error.message);
+      }
     }
 
     async function logChange(action, targetId, summary, before, after) {
@@ -535,6 +650,7 @@
       if (isDeleteAction(p.action)) return applyDelete(p);
       if (isDraft(p.action)) return applyDraft(p, selection, opts);
       if (p.action === 'bulk_change') return applyBulk(p, selection, opts);
+      if (p.action === 'edit_item') return applyEdit(p, opts);
       const data = await db.read();
       const rows = checkApply(p, data, { core, timezone: db.timezone });
       stopIfCancelled(opts);
@@ -542,7 +658,7 @@
       if (p.action === 'log_checkin') return applyCheckin(p, selection, rows);
       if (p.action === 'set_task_status') return applyTaskStatus(p, rows);
       if (p.action === 'move_occurrence') {
-        let q = client.from('task_occurrences').update({ scheduled_date: p.after.scheduled_date, scheduled_time: p.after.scheduled_time || null, status: 'pending', completed_at: null }).eq('id', rows.occ.id).eq('user_id', uid).eq('status', p.before.status);
+        let q = client.from('task_occurrences').update({ scheduled_date: p.after.scheduled_date, scheduled_time: p.after.scheduled_time || null, status: p.after.scheduled_date < core.today(db.timezone) ? 'missed' : 'pending', completed_at: null }).eq('id', rows.occ.id).eq('user_id', uid).eq('status', p.before.status);
         q = match(q, 'scheduled_date', p.before.scheduled_date);
         const { data: updated, error } = await q.select('id');
         if (error) fail(error.message);
@@ -571,6 +687,7 @@
       stopIfCancelled(opts);
       if (isDraft(entry.action)) await undoDraft(entry, data);
       else if (entry.action === 'bulk_change') await undoBulk(entry, data);
+      else if (entry.action === 'edit_item') await undoEdit(entry, data);
       else if (isDeleteAction(entry.action)) await restoreDeleted(entry, data);
       else await revert(entry, data);
       const undoneAt = new Date().toISOString();

@@ -107,12 +107,14 @@ test('apply is refused when the task changed after the suggestion', async () => 
   assert.equal(tables.ai_change_log.length, 0);
 });
 
-test('apply is refused for a paused date, a past date, and a completed occurrence', async () => {
+test('apply is refused for a paused date and a completed occurrence; a past date is allowed and becomes missed', async () => {
   const a = setup();
   a.tables.goal_pause_periods.push({ goal_id: 'g1', paused_at: '2026-09-22T00:00:00Z', resumed_at: null });
   await assert.rejects(a.ai.apply(move), /paused period/);
   const b = setup();
-  await assert.rejects(b.ai.apply({ ...move, after: { scheduled_date: '2026-09-19', scheduled_time: '09:00' } }), /past/);
+  await b.ai.apply({ ...move, after: { scheduled_date: '2026-09-19', scheduled_time: '09:00' } });
+  assert.equal(b.tables.task_occurrences[0].scheduled_date, '2026-09-19');
+  assert.equal(b.tables.task_occurrences[0].status, 'missed');
   const c = setup();
   c.tables.task_occurrences[0].status = 'completed';
   await assert.rejects(c.ai.apply(move), /changed since/);
@@ -232,9 +234,11 @@ test('additions attach to an existing goal and its milestone, and undo removes o
   assert.ok(tables.goals.some(g => g.id === 'g1') && tables.tasks.some(t => t.id === 't1'));
 });
 
-test('additions are refused for paused goals, missing milestones, and empty selections', async () => {
-  const a = setup(); a.tables.goals[0].status = 'paused';
+test('additions are refused for finished goals, missing milestones, and empty selections (paused goals are fine)', async () => {
+  const a = setup(); a.tables.goals[0].status = 'completed';
   await assert.rejects(a.ai.apply(additions()), /no longer active/);
+  const paused = setup(); paused.tables.goals[0].status = 'paused';
+  await paused.ai.apply(additions());
   const b = setup(); b.tables.milestones.length = 0;
   await assert.rejects(b.ai.apply(additions()), /no longer exists/);
   const c = setup();
@@ -242,12 +246,16 @@ test('additions are refused for paused goals, missing milestones, and empty sele
   assert.equal(c.tables.tasks.length, 1);
 });
 
-test('a plan that would start in the past is refused and nothing is created', async () => {
+test('a plan may start in the past (its past days become missed), but a broken schedule is refused and nothing is created', async () => {
   const { tables, ai } = setup();
   const p = plan(); p.after.tasks[0].start_date = '2026-09-10';
-  await assert.rejects(ai.apply(p), /start in the past/);
-  assert.equal(tables.goals.length, 2);
-  assert.equal(tables.ai_change_log.length, 0);
+  await ai.apply(p);
+  assert.equal(tables.goals.length, 3);
+  const bad = setup();
+  const q = plan(); q.after.tasks[0].start_date = 'not-a-date';
+  await assert.rejects(bad.ai.apply(q));
+  assert.equal(bad.tables.goals.length, 2);
+  assert.equal(bad.tables.ai_change_log.length, 0);
 });
 
 test('if creation fails part-way, everything created so far is removed again', async () => {
@@ -336,7 +344,7 @@ test('bulk apply is refused, changing nothing, when any task changed, completed,
     (t) => { t.task_occurrences.find(o => o.id === 'o2').scheduled_date = '2026-09-30'; },
     (t) => { t.task_occurrences.find(o => o.id === 'o2').status = 'completed'; },
     (t) => { t.task_occurrences.splice(t.task_occurrences.findIndex(o => o.id === 'o2'), 1); },
-    (t) => { t.goals[0].status = 'paused'; },
+    (t) => { t.tasks.splice(0, t.tasks.length); },
   ];
   for (const mutate of cases) {
     const { tables, ai } = bulkSetup();

@@ -74,9 +74,9 @@ test('malformed or invalid proposals are dropped but the text survives', () => {
   assert.equal(r.proposals.length, 1);
 });
 
-test('at most three proposals are kept', () => {
-  const many = Array.from({ length: 5 }, () => move('2026-09-22', '2026-09-24'));
-  assert.equal(A.parseReply('x' + A.SEPARATOR + JSON.stringify({ proposals: many })).proposals.length, 3);
+test('at most ten proposals are kept', () => {
+  const many = Array.from({ length: 12 }, () => move('2026-09-22', '2026-09-24'));
+  assert.equal(A.parseReply('x' + A.SEPARATOR + JSON.stringify({ proposals: many })).proposals.length, 10);
 });
 
 test('history entries mention suggestions and history keeps the last ten', () => {
@@ -230,7 +230,7 @@ test('draft proposals are accepted when well formed and dropped when malformed',
   assert.equal(A.parseReply(withDraft(draftPlan())).proposals.length, 1);
   const noGoal = draftPlan(); delete noGoal.after.goal;
   const badTask = draftPlan(); badTask.after.tasks[0].recurrence_type = 'hourly';
-  const tooMany = draftPlan(); tooMany.after.tasks = Array.from({ length: 16 }, (_, i) => ({ ...draftPlan().after.tasks[0], ref: 'x' + i }));
+  const tooMany = draftPlan(); tooMany.after.tasks = Array.from({ length: 201 }, (_, i) => ({ ...draftPlan().after.tasks[0], ref: 'x' + i }));
   const dupRef = draftPlan(); dupRef.after.milestones[1].ref = 'a';
   const emptyAdd = { ...draftPlan(), action: 'add_to_goal', target: { goal_id: 'g1', goal_title: 'X' }, after: { milestones: [], tasks: [] } };
   for (const p of [noGoal, badTask, tooMany, dupRef, emptyAdd]) assert.equal(A.parseReply(withDraft(p)).proposals.length, 0);
@@ -296,10 +296,10 @@ const withBulk = (p) => `Here.${A.SEPARATOR}${JSON.stringify({ proposals: [p] })
 test('bulk proposals are accepted when well formed and dropped otherwise', () => {
   assert.equal(A.parseReply(withBulk(bulkProp([bItem('a', '2026-09-22', '2026-09-24')]))).proposals.length, 1);
   const bad = [
-    bulkProp([]), bulkProp(Array.from({ length: 61 }, (_, i) => bItem('x' + i, '2026-09-22', '2026-09-24'))),
+    bulkProp([]), bulkProp(Array.from({ length: 501 }, (_, i) => bItem('x' + i, '2026-09-22', '2026-09-24'))),
     bulkProp([bItem('a', '2026-09-22', '2026-09-24'), bItem('a', '2026-09-23', '2026-09-24')]),
     bulkProp([{ ...bItem('a', '2026-09-22', '2026-09-24'), after: { scheduled_date: 'soon', status: 'pending' } }]),
-    bulkProp([{ ...bItem('a', '2026-09-22', '2026-09-24'), after: { scheduled_date: '2026-09-24', status: 'completed' } }]),
+    bulkProp([{ ...bItem('a', '2026-09-22', '2026-09-24'), after: { scheduled_date: '2026-09-24', status: 'finished' } }]),
   ];
   for (const p of bad) assert.equal(A.parseReply(withBulk(p)).proposals.length, 0);
 });

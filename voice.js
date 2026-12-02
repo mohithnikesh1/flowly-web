@@ -356,7 +356,7 @@
       if (!guard()) return 'Not done: the voice session ended.';
       try { return (await window.OrionPoint.press({ label: want.label, page: want.page, only_point: want.only_point === true })).text; } catch { return 'Not pressed: that could not be done just now.'; }
     }
-    const r = await liveRequest('tool', { name: call.name, arguments: call.arguments, labels });
+    const r = await liveRequest('tool', { name: call.name, arguments: call.arguments, labels, full: true });
     if (r.error) return `Not done: ${r.error}`;
     const notes = (r.rejected || []).map((x) => `Not done: ${x}`);
     if (!r.proposals || !r.proposals.length) return notes.join(' ') || 'Not done: that change could not be prepared.';

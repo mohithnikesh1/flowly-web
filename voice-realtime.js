@@ -46,7 +46,7 @@
       // The planner changed: give Orion the fresh view (new labels) before it answers.
       if (changed) {
         try {
-          const ctx = await hooks.request('context', { find: true, press: true });
+          const ctx = await hooks.request('context', { find: true, press: true, full: true });
           if (ctx && ctx.instructions) { labels = ctx.labels || labels; send({ type: 'session.update', session: { type: 'realtime', instructions: ctx.instructions } }); }
         } catch { /* keep the old view; the tool check still uses fresh data */ }
         try { hooks.onRefresh && hooks.onRefresh(); } catch { /* ignore */ }
@@ -105,7 +105,7 @@
       const offer = await pc.createOffer();
       await pc.setLocalDescription(offer);
       // find: this page can show where a task is (the find_task tool is only offered to pages that say so).
-      const r = await hooks.request('start', { sdp: offer.sdp, find: true, press: true });
+      const r = await hooks.request('start', { sdp: offer.sdp, find: true, press: true, full: true });
       if (!r || !r.sdp) { cleanup(); const err = new Error((r && r.error) || "Orion's live voice isn't available right now."); err.fallback = !r || r.fallback === true; err.limit = r && r.limit; throw err; }
       callId = r.call_id; labels = r.labels || {};
       await pc.setRemoteDescription({ type: 'answer', sdp: r.sdp });
