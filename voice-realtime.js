@@ -31,18 +31,62 @@
       }, Math.max(5000, seconds * 1000 - EXTEND_BEFORE_MS));
     }
 
-    async function runTools(calls) {
+    // What the user said in each turn, written down by OpenAI and kept by the turn's input item. It can arrive just after
+    // Orion's tool call, so a tool call waits up to 1.5 s for ITS turn's words (never another turn's); without them the
+    // server checks less and puts a schedule change on screen to confirm.
+    // generation: bumped by Stop; a reply belongs to the generation it started in, so Stop cancels everything before it.
+    // Orion's answer to tool results is marked with the turn and generation it continues, so it keeps that turn's words
+    // and change count (even if the user spoke meanwhile) and a Stop before it cancels it too.
+    let transcribing = false, lastItem = '', typedTurns = 0, generation = 0;
+    const heardByItem = new Map(), heardWaiters = new Map(), replyOf = new Map(), changesByItem = new Map();
+    const remember = (map, key, value) => { map.set(key, value); if (map.size > 50) map.delete(map.keys().next().value); };
+    const heardDone = (id, text) => {
+      if (!id) return;
+      remember(heardByItem, id, text);
+      (heardWaiters.get(id) || []).forEach((f) => f());
+      heardWaiters.delete(id);
+    };
+    const waitForHeard = (id) => (!transcribing || !id || heardByItem.has(id) ? Promise.resolve()
+      : new Promise((res) => { heardWaiters.set(id, [...(heardWaiters.get(id) || []), res]); setTimeout(res, 1500); }));
+    // One spoken request may change at most this many things, however many replies it takes (the same limit as the server's).
+    const MAX_CHANGES = 3;
+    const NOT_CHANGES = new Set(['find_task', 'show_page', 'press_button']);
+    const answer = (call, output) => send({ type: 'conversation.item.create', item: { type: 'function_call_output', call_id: call.call_id, output } });
+
+    async function runTools(calls, item, started) {
+      const current = () => !ended && generation === started;
+      await waitForHeard(item);
+      if (ended) return;
+      // Stopped (or talked over) while waiting: nothing from that reply is done.
+      if (generation !== started) { calls.forEach((c) => answer(c, 'Not done: the user stopped me before this was done.')); return; }
+      const heard = heardByItem.get(item) || '';
       pendingTools += calls.length;
       hooks.onState('thinking');
       let changed = false;
       for (const call of calls) {
         let output = '';
-        try { output = await hooks.onTool(call, labels); } catch (e) { output = `Not done: ${e && e.message ? e.message : 'something went wrong'}.`; }
+        const used = changesByItem.get(item) || 0;
+        const allowance = MAX_CHANGES - used;
+        if (generation !== started) output = 'Not done: the user stopped me before this was done.';
+        else if (!NOT_CHANGES.has(call.name) && used >= MAX_CHANGES) output = `Not done: up to ${MAX_CHANGES} changes at a time by voice. Ask me for the rest.`;
+        else {
+          // current: checked again right before saving, so Stop during the server check still cancels the change.
+          // The page may answer { output, changes }: how many changes it made or put on screen (a goal edit can be two).
+          let made = 0;
+          try {
+            const r = await hooks.onTool({ ...call, heard, current, allowance }, labels);
+            output = r && typeof r === 'object' ? String(r.output || '') : String(r || '');
+            made = r && typeof r === 'object' && Number.isFinite(r.changes) ? r.changes : (/^(Done|Undone|Waiting)/.test(output) ? 1 : 0);
+          } catch (e) { output = `Not done: ${e && e.message ? e.message : 'something went wrong'}.`; }
+          // Only changes that were made (or put on screen) count; a refused one doesn't use up the allowance.
+          if (!NOT_CHANGES.has(call.name) && made) remember(changesByItem, item, (changesByItem.get(item) || 0) + made);
+        }
         if (ended) return;
         if (/^(Done|Undone)/.test(output)) changed = true;
-        send({ type: 'conversation.item.create', item: { type: 'function_call_output', call_id: call.call_id, output } });
+        answer(call, output);
       }
       pendingTools -= calls.length;
+      if (generation !== started) { if (!speaking && !pendingTools) hooks.onState('listening'); return; }
       // The planner changed: give Orion the fresh view (new labels) before it answers.
       if (changed) {
         try {
@@ -51,14 +95,25 @@
         } catch { /* keep the old view; the tool check still uses fresh data */ }
         try { hooks.onRefresh && hooks.onRefresh(); } catch { /* ignore */ }
       }
-      if (!ended) send({ type: 'response.create' });
+      // Stopped while the planner view was refreshing: no continuation.
+      if (!ended && generation === started) send({ type: 'response.create', response: { metadata: { turn: String(item || ''), gen: String(started) } } });
+      else if (!speaking && !pendingTools) hooks.onState('listening');
     }
 
     function onEvent(ev) {
       switch (ev.type) {
         case 'input_audio_buffer.speech_started': hooks.onState('hearing'); break;
-        case 'input_audio_buffer.speech_stopped': hooks.onState('thinking'); break;
-        case 'response.created': if (!speaking) hooks.onState('thinking'); break;
+        case 'input_audio_buffer.speech_stopped': if (ev.item_id) lastItem = ev.item_id; hooks.onState('thinking'); break;
+        case 'input_audio_buffer.committed': if (ev.item_id) lastItem = ev.item_id; break;
+        case 'conversation.item.input_audio_transcription.completed': heardDone(ev.item_id, String(ev.transcript || '').slice(0, 2000)); break;
+        case 'conversation.item.input_audio_transcription.failed': heardDone(ev.item_id, ''); break;
+        case 'response.created':
+          if (ev.response && ev.response.id) {
+            const m = ev.response.metadata;
+            remember(replyOf, ev.response.id, m && typeof m.gen === 'string' ? { item: m.turn, generation: Number(m.gen) } : { item: lastItem, generation });
+          }
+          if (!speaking) hooks.onState('thinking');
+          break;
         case 'output_audio_buffer.started': speaking = true; hooks.onState('speaking'); break;
         case 'output_audio_buffer.stopped':
         case 'output_audio_buffer.cleared':
@@ -73,8 +128,14 @@
         case 'response.done': {
           const out = (ev.response && ev.response.output) || [];
           const calls = out.filter((i) => i && i.type === 'function_call').map((i) => ({ name: i.name, arguments: i.arguments || '{}', call_id: i.call_id }));
-          if (calls.length) runTools(calls);
-          else if (!speaking && !pendingTools) hooks.onState('listening');
+          const status = ev.response && ev.response.status;
+          const reply = (ev.response && replyOf.get(ev.response.id)) || { item: lastItem, generation };
+          // Only a reply that finished may change anything: a cancelled (stopped, talked over) or cut-off one may not.
+          if (calls.length && status === 'completed') runTools(calls, reply.item, reply.generation);
+          else {
+            calls.forEach((c) => answer(c, 'Not done: that reply was stopped before it finished.'));
+            if (!speaking && !pendingTools) hooks.onState('listening');
+          }
           if (ev.response && ev.response.status === 'failed') log(`response failed: ${JSON.stringify(ev.response.status_details || {}).slice(0, 200)}`);
           break;
         }
@@ -107,7 +168,7 @@
       // find: this page can show where a task is (the find_task tool is only offered to pages that say so).
       const r = await hooks.request('start', { sdp: offer.sdp, find: true, press: true, full: true });
       if (!r || !r.sdp) { cleanup(); const err = new Error((r && r.error) || "Orion's live voice isn't available right now."); err.fallback = !r || r.fallback === true; err.limit = r && r.limit; throw err; }
-      callId = r.call_id; labels = r.labels || {};
+      callId = r.call_id; labels = r.labels || {}; transcribing = r.transcribe === true;
       await pc.setRemoteDescription({ type: 'answer', sdp: r.sdp });
       scheduleExtend(r.seconds || 120);
       log(`live call started (${r.remaining ?? '?'} s left today after this block)`);
@@ -135,11 +196,15 @@
       // Mute: the microphone track stops sending (nothing is heard or billed as speech).
       mute(on) { if (mic) mic.getAudioTracks().forEach((t) => { t.enabled = !on; }); },
       // Stop talking: cancel the reply and drop the audio not yet played.
-      stop() { send({ type: 'response.cancel' }); send({ type: 'output_audio_buffer.clear' }); },
+      stop() { generation += 1; send({ type: 'response.cancel' }); send({ type: 'output_audio_buffer.clear' }); },
       // Done talking: take what was said so far as the turn and answer now.
       done() { send({ type: 'input_audio_buffer.commit' }); send({ type: 'response.create' }); hooks.onState('thinking'); },
       // Typed words in a live call (diagnostics, and the same as saying them).
-      sendText(text) { send({ type: 'conversation.item.create', item: { type: 'message', role: 'user', content: [{ type: 'input_text', text: String(text).slice(0, 2000) }] } }); send({ type: 'response.create' }); },
+      sendText(text) {
+        const words = String(text).slice(0, 2000);
+        lastItem = `typed-${typedTurns += 1}`; remember(heardByItem, lastItem, words);
+        send({ type: 'conversation.item.create', item: { type: 'message', role: 'user', content: [{ type: 'input_text', text: words }] } }); send({ type: 'response.create' });
+      },
       get callId() { return callId; },
       get active() { return !ended && Boolean(pc); },
     };

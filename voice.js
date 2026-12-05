@@ -328,7 +328,8 @@
   // A change Orion asked for: checked by the server, then applied here like a spoken change (with Undo). The result is told
   // back to Orion in plain words, and it says what happened.
   async function liveTool(call, labels) {
-    const guard = () => S.active && S.engine === 'live';
+    // call.current: the reply asking for this wasn't stopped since (checked again right before anything is saved).
+    const guard = () => S.active && S.engine === 'live' && (typeof call.current !== 'function' || call.current());
     if (call.name === 'undo_last_change') {
       const r = await AiAssistant.undoLastVoiceChange(guard);
       if (r.ok) return `Undone: ${r.summary}.`;
@@ -356,13 +357,22 @@
       if (!guard()) return 'Not done: the voice session ended.';
       try { return (await window.OrionPoint.press({ label: want.label, page: want.page, only_point: want.only_point === true })).text; } catch { return 'Not pressed: that could not be done just now.'; }
     }
-    const r = await liveRequest('tool', { name: call.name, arguments: call.arguments, labels, full: true });
+    const r = await liveRequest('tool', { name: call.name, arguments: call.arguments, labels, full: true, ...(call.heard ? { request: call.heard } : {}) });
     if (r.error) return `Not done: ${r.error}`;
     const notes = (r.rejected || []).map((x) => `Not done: ${x}`);
     if (!r.proposals || !r.proposals.length) return notes.join(' ') || 'Not done: that change could not be prepared.';
+    // One spoken request makes at most three changes: one call can hold two (a goal renamed and archived).
+    const room = Number.isFinite(call.allowance) ? Math.max(0, call.allowance) : r.proposals.length;
+    const over = r.proposals.slice(room).map((p) => `Not done: ${p.summary}. Up to 3 changes at a time by voice: ask me for the rest.`);
+    r.proposals = r.proposals.slice(0, room);
+    notes.push(...over);
+    if (!r.proposals.length) return notes.join(' ');
     const outcomes = await AiAssistant.applyLive(r.proposals, guard);
-    return [...outcomes.map((o) => (o.outcome === 'applied' ? `Done: ${o.summary}.`
-      : o.outcome === 'review' ? `Waiting on screen for the user to confirm: ${o.summary}.` : `Not done: ${o.summary}. ${o.reason || ''}`)), ...notes].join(' ');
+    // The change said the request asked for more (for example a rename as well): tell Orion to do that part now.
+    const more = r.proposals.map((p) => p.leftover).filter(Boolean).map((t) => `Your own note says the request might also ask for: ${JSON.stringify(t)}. The note may be wrong: only if the user's own words clearly asked for that and it isn't done yet in this conversation, do it now with the right tool; otherwise don't.`);
+    const output = [...outcomes.map((o) => (o.outcome === 'applied' ? `Done: ${o.summary}.`
+      : o.outcome === 'review' ? `Waiting on screen for the user to confirm: ${o.summary}.` : `Not done: ${o.summary}. ${o.reason || ''}`)), ...notes, ...more].join(' ');
+    return { output, changes: outcomes.filter((o) => o.outcome === 'applied' || o.outcome === 'review').length };
   }
 
   // Returns 'ok' (live call running), 'stop' (a message was shown) or 'fallback' (use the classic voice instead).

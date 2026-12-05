@@ -2,7 +2,7 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 
-function setup({ startReply, toolOutput = 'Done: Move "Workout" to Friday.' } = {}) {
+function setup({ startReply, toolOutput = 'Done: Move "Workout" to Friday.', onContext, toolAnswer } = {}) {
   const sent = [], requests = [], states = [], captions = [], ended = [], tools = [];
   let channel = null;
   globalThis.RTCPeerConnection = class {
@@ -20,14 +20,14 @@ function setup({ startReply, toolOutput = 'Done: Move "Workout" to Friday.' } = 
     request: async (action, body) => {
       requests.push({ action, body });
       if (action === 'start') return startReply || { sdp: 'v=0 answer', call_id: 'rtc_1', seconds: 120, remaining: 400, labels: { 'day-1': 'o1' } };
-      if (action === 'context') return { instructions: 'fresh planner', labels: { 'day-1': 'o9' } };
+      if (action === 'context') { if (onContext) await onContext(); return { instructions: 'fresh planner', labels: { 'day-1': 'o9' } }; }
       if (action === 'extend') return { seconds: 120 };
       return {};
     },
     onState: (s) => states.push(s),
     onCaption: (t, final) => captions.push([t, final]),
     onRemoteStream: () => {},
-    onTool: async (c, labels) => { tools.push({ c, labels }); return toolOutput; },
+    onTool: async (c, labels) => { tools.push({ c, labels }); return toolAnswer || toolOutput; },
     onEnded: (m) => ended.push(m),
   });
   const mic = { getAudioTracks: () => [{ enabled: true }] };
@@ -110,4 +110,179 @@ test('live voice: when the server says no (no time left, not confirmed), start f
   await assert.rejects(t.call.start(t.mic, 'Hi'), (e) => /10 minutes/.test(e.message) && e.fallback === false && e.limit === 'day');
   const t2 = setup({ startReply: { error: 'unavailable', fallback: true } });
   await assert.rejects(t2.call.start(t2.mic, 'Hi'), (e) => e.fallback === true);
+});
+
+const TRANSCRIBING = { sdp: 'v=0 answer', call_id: 'rtc_1', seconds: 120, remaining: 400, labels: {}, transcribe: true };
+const fnCall = (id, name = 'edit_item') => ({ type: 'function_call', name, call_id: id, arguments: '{}' });
+const settle = async (t) => { for (let i = 0; i < 5; i++) await t.tick(); };
+
+test('live voice: what the user said goes with the tool call, waiting briefly for it when it is late', async () => {
+  const t = setup({ startReply: TRANSCRIBING });
+  await t.call.start(t.mic, 'Hi');
+  t.emit({ type: 'input_audio_buffer.speech_stopped', item_id: 'u1' });
+  t.emit({ type: 'response.created', response: { id: 'r1' } });
+  t.emit({ type: 'response.done', response: { id: 'r1', status: 'completed', output: [fnCall('c1')] } });
+  await settle(t);
+  assert.equal(t.tools.length, 0, 'waits for the words');
+  t.emit({ type: 'conversation.item.input_audio_transcription.completed', item_id: 'u1', transcript: 'Rename it to Jog' });
+  await settle(t);
+  assert.equal(t.tools[0].c.heard, 'Rename it to Jog');
+  t.call.end();
+});
+test('live voice: a tool call never waits long for missing words', async () => {
+  const t = setup({ startReply: TRANSCRIBING });
+  await t.call.start(t.mic, 'Hi');
+  t.emit({ type: 'input_audio_buffer.speech_stopped', item_id: 'u1' });
+  t.emit({ type: 'conversation.item.input_audio_transcription.failed', item_id: 'u1' });
+  t.emit({ type: 'response.done', response: { status: 'completed', output: [fnCall('c1')] } });
+  await settle(t);
+  assert.equal(t.tools.length, 1); assert.equal(t.tools[0].c.heard, '');
+  t.call.end();
+});
+test('live voice: with transcription off, a tool call does not wait at all', async () => {
+  const t = setup();
+  await t.call.start(t.mic, 'Hi');
+  t.emit({ type: 'input_audio_buffer.speech_stopped', item_id: 'u1' });
+  t.emit({ type: 'response.done', response: { status: 'completed', output: [fnCall('c1')] } });
+  await settle(t);
+  assert.equal(t.tools.length, 1); assert.equal(t.tools[0].c.heard, '');
+  t.call.end();
+});
+test("live voice: a tool call gets its own turn's words, never a later turn's", async () => {
+  const t = setup({ startReply: TRANSCRIBING });
+  await t.call.start(t.mic, 'Hi');
+  t.emit({ type: 'input_audio_buffer.speech_stopped', item_id: 'u1' });
+  t.emit({ type: 'response.created', response: { id: 'r1' } });
+  t.emit({ type: 'input_audio_buffer.speech_stopped', item_id: 'u2' });
+  t.emit({ type: 'conversation.item.input_audio_transcription.completed', item_id: 'u2', transcript: 'Make it repeat daily' });
+  t.emit({ type: 'response.done', response: { id: 'r1', status: 'completed', output: [fnCall('c1')] } });
+  await settle(t);
+  assert.equal(t.tools.length, 0, "turn two's words don't count for turn one");
+  t.emit({ type: 'conversation.item.input_audio_transcription.completed', item_id: 'u1', transcript: 'Rename it to Jog' });
+  await settle(t);
+  assert.equal(t.tools[0].c.heard, 'Rename it to Jog');
+  t.call.end();
+});
+test('live voice: Stop while a tool call waits for the words means nothing is done', async () => {
+  const t = setup({ startReply: TRANSCRIBING });
+  await t.call.start(t.mic, 'Hi');
+  t.emit({ type: 'input_audio_buffer.speech_stopped', item_id: 'u1' });
+  t.emit({ type: 'response.done', response: { status: 'completed', output: [fnCall('c1')] } });
+  await settle(t);
+  t.call.stop();
+  t.emit({ type: 'conversation.item.input_audio_transcription.completed', item_id: 'u1', transcript: 'Rename it' });
+  await settle(t);
+  assert.equal(t.tools.length, 0);
+  const out = t.sent.find((e) => e.item && e.item.type === 'function_call_output');
+  assert.match(out.item.output, /^Not done/);
+  assert.ok(!t.sent.some((e) => e.type === 'response.create'));
+  t.call.end();
+});
+test('live voice: a cancelled reply changes nothing', async () => {
+  const t = setup();
+  await t.call.start(t.mic, 'Hi');
+  t.emit({ type: 'response.done', response: { status: 'cancelled', output: [fnCall('c1')] } });
+  await settle(t);
+  assert.equal(t.tools.length, 0);
+  assert.match(t.sent[0].item.output, /^Not done/);
+  t.call.end();
+});
+test('live voice: one spoken request makes at most three changes, across replies', async () => {
+  const t = setup();
+  await t.call.start(t.mic, 'Hi');
+  t.emit({ type: 'input_audio_buffer.speech_stopped', item_id: 'u1' });
+  t.emit({ type: 'response.done', response: { status: 'completed', output: [fnCall('a'), fnCall('b'), fnCall('f', 'find_task')] } });
+  await settle(t);
+  t.emit({ type: 'response.done', response: { status: 'completed', output: [fnCall('c'), fnCall('d')] } });
+  await settle(t);
+  assert.deepEqual(t.tools.map((x) => x.c.call_id), ['a', 'b', 'f', 'c']);
+  const d = t.sent.find((e) => e.item && e.item.call_id === 'd');
+  assert.match(d.item.output, /up to 3 changes/);
+  // The next spoken request starts a new count.
+  t.emit({ type: 'input_audio_buffer.speech_stopped', item_id: 'u2' });
+  t.emit({ type: 'response.done', response: { status: 'completed', output: [fnCall('e')] } });
+  await settle(t);
+  assert.equal(t.tools.at(-1).c.call_id, 'e');
+  t.call.end();
+});
+
+test('live voice: Stop between a reply starting and finishing cancels its tool calls', async () => {
+  const t = setup();
+  await t.call.start(t.mic, 'Hi');
+  t.emit({ type: 'response.created', response: { id: 'r1' } });
+  t.call.stop();
+  t.emit({ type: 'response.done', response: { id: 'r1', status: 'completed', output: [fnCall('c1')] } });
+  await settle(t);
+  assert.equal(t.tools.length, 0);
+  t.call.end();
+});
+test('live voice: Stop while the change is being checked stops it being saved', async () => {
+  const t = setup();
+  let wasCurrent = null;
+  await t.call.start(t.mic, 'Hi');
+  t.emit({ type: 'response.done', response: { status: 'completed', output: [fnCall('c1')] } });
+  await settle(t);
+  t.call.stop();
+  wasCurrent = t.tools[0].c.current();
+  assert.equal(wasCurrent, false);
+  t.call.end();
+});
+test("live voice: Orion's answer after a tool keeps that turn's words and count, even if the user spoke again", async () => {
+  const t = setup();
+  await t.call.start(t.mic, 'Hi');
+  t.emit({ type: 'input_audio_buffer.speech_stopped', item_id: 'u1' });
+  t.emit({ type: 'response.done', response: { status: 'completed', output: [fnCall('a'), fnCall('b'), fnCall('c')] } });
+  await settle(t);
+  t.emit({ type: 'input_audio_buffer.speech_stopped', item_id: 'u2' });
+  const asked = t.sent.filter((e) => e.type === 'response.create').at(-1);
+  assert.deepEqual(asked.response.metadata, { turn: 'u1', gen: '0' });
+  t.emit({ type: 'response.created', response: { id: 'cont', metadata: asked.response.metadata } }); // the continuation
+  t.emit({ type: 'response.done', response: { id: 'cont', status: 'completed', output: [fnCall('d')] } });
+  await settle(t);
+  assert.match(t.sent.find((e) => e.item && e.item.call_id === 'd').item.output, /up to 3 changes/);
+  t.call.end();
+});
+test('live voice: a refused change does not use up the allowance', async () => {
+  const t = setup({ toolOutput: 'Not done: that task is not in the planner.' });
+  await t.call.start(t.mic, 'Hi');
+  t.emit({ type: 'input_audio_buffer.speech_stopped', item_id: 'u1' });
+  t.emit({ type: 'response.done', response: { status: 'completed', output: [fnCall('a'), fnCall('b'), fnCall('c'), fnCall('d')] } });
+  await settle(t);
+  assert.equal(t.tools.length, 4);
+  t.call.end();
+});
+
+test('live voice: Stop while the planner view refreshes means no continuation', async () => {
+  let release;
+  const t = setup({ onContext: () => new Promise((r) => { release = r; }) });
+  await t.call.start(t.mic, 'Hi');
+  t.emit({ type: 'response.done', response: { status: 'completed', output: [fnCall('a')] } });
+  await settle(t);
+  assert.equal(t.tools.length, 1);
+  t.call.stop();
+  release();
+  await settle(t);
+  assert.ok(!t.sent.some((e) => e.type === 'response.create'), 'no continuation after Stop');
+  t.call.end();
+});
+test('live voice: a call that may make only some changes is told how many', async () => {
+  const t = setup();
+  await t.call.start(t.mic, 'Hi');
+  t.emit({ type: 'input_audio_buffer.speech_stopped', item_id: 'u1' });
+  t.emit({ type: 'response.done', response: { status: 'completed', output: [fnCall('a'), fnCall('b')] } });
+  await settle(t);
+  t.emit({ type: 'response.done', response: { status: 'completed', output: [fnCall('c')] } });
+  await settle(t);
+  assert.equal(t.tools.at(-1).c.allowance, 1);
+  t.call.end();
+});
+test('live voice: one output with two changes counts as two', async () => {
+  const t = setup({ toolAnswer: { output: 'Done: Rename the goal to "Mark as Done: invoices". Waiting on screen for the user to confirm: Archive the goal.', changes: 2 } });
+  await t.call.start(t.mic, 'Hi');
+  t.emit({ type: 'input_audio_buffer.speech_stopped', item_id: 'u1' });
+  t.emit({ type: 'response.done', response: { status: 'completed', output: [fnCall('a'), fnCall('b'), fnCall('c')] } });
+  await settle(t);
+  assert.deepEqual(t.tools.map((x) => x.c.allowance), [3, 1], 'after two changes only one more may be made');
+  assert.match(t.sent.find((e) => e.item && e.item.call_id === 'c').item.output, /up to 3 changes/);
+  t.call.end();
 });

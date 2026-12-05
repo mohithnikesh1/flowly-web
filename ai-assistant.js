@@ -21,7 +21,10 @@
 
   // By voice, every change except deleting applies straight away (logged, with Undo), unless the server had to guess the day.
   // Deletions and guessed days open the review popup. "undo_last" isn't a change: it is handled on its own.
-  const autoApplies = (p) => !AiCore.isDelete(p) && !p?.inferred_day && p?.action !== 'undo_last' && !(AiCore.isBulk(p) && (p.after?.items?.length || 0) > VOICE_BULK_LIMIT);
+  // p.review: the server asked for a look first (a schedule change it couldn't check against the user's words).
+  const autoApplies = (p) => !AiCore.isDelete(p) && !p?.inferred_day && !p?.review && p?.action !== 'undo_last' && !(AiCore.isBulk(p) && (p.after?.items?.length || 0) > VOICE_BULK_LIMIT);
+  // The spoken changes that apply straight away: the same rule reviewProposals uses, so what Orion says matches what happens.
+  const voiceAutoSet = (ps) => ps.filter(autoApplies).slice(0, MAX_VOICE_CHANGES);
   // Changes and undos run one at a time, in order, so an undo always waits for a change that is still being saved.
   let opChain = Promise.resolve();
   const exclusive = (fn) => { const run = opChain.then(fn, fn); opChain = run.catch(() => {}); return run; };
@@ -887,10 +890,13 @@
           bubble.textContent = proposals[0]?.action === 'undo_last' ? 'Undoing my last change.'
             : proposals.length && proposals.every(p => p.action === 'press_button' && !p.after?.only_point) ? 'On it.'
             : proposals.every(p => ['find_task', 'show_page', 'press_button'].includes(p.action)) ? 'Let me show you.'
-            : proposals.length === 1 && voice && autoApplies(proposals[0])
+            : voice && proposals.length && voiceAutoSet(proposals).length === proposals.length
             ? `Done. ${proposals.map(p => p.summary.replace(/"/g, '')).join('. ')}.`
+            : voice && voiceAutoSet(proposals).length
+            ? (() => { const auto = voiceAutoSet(proposals); const rest = proposals.filter(p => !auto.includes(p));
+              return `Done. ${auto.map(p => p.summary.replace(/"/g, '')).join('. ')}. Please review ${rest.length === 1 ? 'this one' : 'these'}: ${rest.map(p => p.summary).join('; ')}.`; })()
             : proposals.length
-            ? 'I’ve suggested a change. Please review it.'
+            ? (proposals.length === 1 ? `I’ve suggested a change: ${proposals[0].summary}. Please review it.` : `I’ve suggested ${proposals.length} changes: ${proposals.map(p => p.summary).join('; ')}. Please review them.`)
             : "I'm not sure how to respond to that.";
         }
         finalText = reply.text || bubble.textContent;
@@ -920,8 +926,8 @@
       sendButton.disabled = false;
       statusEl.textContent = '';
     }
-    const firstAuto = voice ? proposals.findIndex(autoApplies) : -1;
-    const reviews = voice ? proposals.filter((p, i) => i !== firstAuto && p.action !== 'undo_last').length : proposals.length;
+    const autoNow = voice ? voiceAutoSet(proposals) : [];
+    const reviews = voice ? proposals.filter((p) => !autoNow.includes(p) && p.action !== 'undo_last').length : proposals.length;
     emit('ai-reply-done', { text: finalText, proposals: proposals.length, reviews, interrupted });
 
     // The popup opens by itself for anything that needs a look first. Small spoken changes apply straight away (with Undo).
