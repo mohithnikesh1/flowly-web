@@ -165,6 +165,25 @@ loginForm.addEventListener('submit', (event) => {
 });
 guestButton.addEventListener('click', () => run('Setting up your planner…', guest));
 
+// ---------- desktop app ----------
+// The installer for this computer: Windows or Mac (built by GitHub Actions, .github/workflows/desktop.yml, and kept on
+// this repository's Releases page; a new version needs these links updated). Never on phones or tablets, and never
+// inside the desktop app itself (Tauri adds __TAURI_INTERNALS__ to its window). An iPad says "Macintosh" too, but has a
+// touch screen.
+const desktopBox = byId('desktop-download');
+const inDesktopApp = '__TAURI_INTERNALS__' in window || '__TAURI__' in window;
+const ua = navigator.userAgent;
+const onWindowsPc = /Windows NT/.test(ua) && !/Mobile|Xbox/.test(ua);
+const onMac = /Macintosh/.test(ua) && !(navigator.maxTouchPoints > 1);
+if (desktopBox && !inDesktopApp && (onWindowsPc || onMac)) {
+  if (onMac) {
+    const link = byId('desktop-download-link');
+    link.href = 'https://github.com/mohithnikesh1/flowly-web/releases/download/v0.1.0/Flowly_0.1.0_universal.dmg';
+    byId('desktop-download-note').textContent = 'Free for Mac, Intel and Apple silicon (version 0.1). Open the file and drag Flowly to Applications. If macOS blocks it the first time: System Settings, Privacy & Security, Open Anyway.';
+  }
+  desktopBox.hidden = false;
+}
+
 supabaseClient.auth.getSession().then(({ data, error }) => {
   if (error) showMessage(error.message);
   else if (data.session) window.location.replace(APP_URL);

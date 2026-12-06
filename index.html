@@ -43,6 +43,16 @@
       <div class="auth-or" aria-hidden="true"></div>
       <button type="button" id="try-guest" class="plain guest-button">Try Without an Account</button>
       <p class="auth-fineprint">No email needed. Guests get the full planner. Orion, the AI assistant and voice mode, needs a free account.</p>
+
+      <!-- Shown by auth.js only on a Windows or Mac computer (it switches the link to the Mac app there), never inside the
+           desktop app itself. -->
+      <div id="desktop-download" class="auth-desktop" hidden>
+        <a id="desktop-download-link" class="desktop-download-button" href="https://github.com/mohithnikesh1/flowly-web/releases/download/v0.1.0/Flowly_0.1.0_x64-setup.exe">
+          <svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v12"/><path d="m7 10 5 5 5-5"/><path d="M5 21h14"/></svg>
+          Install Desktop App
+        </a>
+        <p id="desktop-download-note" class="auth-fineprint">Free for Windows 10 and 11 (version 0.1, 2 MB). Windows may say the publisher is unknown: choose More info, then Run anyway.</p>
+      </div>
     </div>
   </main>
 

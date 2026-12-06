@@ -75,6 +75,21 @@ test('login page keeps the ids auth.js uses', () => {
   assert.match(html, /role="tablist"/);
 });
 
+test('login page offers the Windows and Mac desktop apps, hidden until auth.js shows one', () => {
+  const html = read('index.html'), auth = read('auth.js');
+  assert.match(tagOf(html, 'desktop-download').open, /\shidden(\s|>)/, 'hidden by default (mobile, Mac, inside the app)');
+  // The installers live on this repository's GitHub Releases page, not in the site (Pages can't serve big LFS files).
+  const release = 'https://github.com/mohithnikesh1/flowly-web/releases/download/v';
+  const win = tagOf(html, 'desktop-download-link').open.match(/href="([^"]+)"/)[1];
+  const mac = auth.match(/link\.href = '([^']+)'/)[1];
+  assert.ok(win.startsWith(release) && /_x64-setup\.exe$/.test(win), 'Windows link: ' + win);
+  assert.ok(mac.startsWith(release) && /_universal\.dmg$/.test(mac), 'Mac link: ' + mac);
+  const version = JSON.parse(read('desktop/src-tauri/tauri.conf.json')).version;
+  for (const url of [win, mac]) assert.ok(url.includes(`/v${version}/Flowly_${version}_`), `link matches app version ${version}: ${url}`);
+  assert.match(auth, /__TAURI_INTERNALS__/, 'never offered inside the desktop app');
+  assert.match(auth, /Windows NT/);
+});
+
 test('assistant, voice and guest scripts keep their mount points and ids', () => {
   const ai = read('ai-assistant.js'), voice = read('voice.js'), guest = read('guest.js');
   for (const id of ['ai-panel', 'ai-close-button', 'ai-messages', 'ai-form', 'ai-input', 'ai-send-button', 'ai-status']) {
