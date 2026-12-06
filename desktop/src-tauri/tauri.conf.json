@@ -1,7 +1,7 @@
 {
   "$schema": "../node_modules/@tauri-apps/cli/config.schema.json",
   "productName": "Flowly",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "identifier": "com.mohithnikesh.flowly",
   "build": {
     "frontendDist": "https://mohithnikesh1.github.io/flowly-web/",
