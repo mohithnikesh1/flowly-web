@@ -1,13 +1,11 @@
 # Builds the Flowly desktop app (the `desktop` folder) for Mac (one "universal" app for Intel and Apple silicon) and
 # Windows on GitHub's own computers, and puts the installers in a draft release (Releases page) for you to check and
-# publish. It never runs on a normal website push: start it from the Actions tab ("Run workflow"), or push a tag like
-# v0.1.0.
+# publish. It only runs when started from the Actions tab ("Run workflow"). (No tag trigger: publishing a release
+# creates its tag, which would otherwise start a second, duplicate build.)
 name: Build desktop apps
 
 on:
   workflow_dispatch:
-  push:
-    tags: ["v*"]
 
 permissions:
   contents: write # needed to create the draft release and upload the installers
