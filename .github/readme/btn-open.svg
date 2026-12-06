@@ -1,0 +1,16 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 280 60" width="280" height="60" role="img" aria-label="Open Flowly">
+<style>
+  text { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif; }
+  .shine { animation: shine 3.2s ease-in-out infinite; }
+  @keyframes shine { 0% { transform: translateX(-20px); } 60%,100% { transform: translateX(440px); } }
+  .arrow { animation: nudge 1.6s ease-in-out infinite; }
+  @keyframes nudge { 0%,100% { transform: translateX(0); } 50% { transform: translateX(4px); } }
+  @media (prefers-reduced-motion: reduce) { * { animation: none !important; } }
+</style>
+<defs><clipPath id="p"><rect x="2" y="2" width="276" height="56" rx="28.0"/></clipPath>
+<linearGradient id="s" x1="0" x2="1"><stop offset="0" stop-color="#fff" stop-opacity="0"/><stop offset=".5" stop-color="#fff" stop-opacity="0.55"/><stop offset="1" stop-color="#fff" stop-opacity="0"/></linearGradient></defs>
+<rect x="2" y="2" width="276" height="56" rx="28.0" fill="#F4C542" stroke="none" stroke-width="2"/>
+<g clip-path="url(#p)"><rect class="shine" x="-100" y="-10" width="60" height="80" fill="url(#s)" transform="skewX(-20)"/></g>
+<text x="132.0" y="37.0" text-anchor="middle" font-size="19" font-weight="700" fill="#201B0B">Open Flowly</text>
+<text class="arrow" x="240" y="37.0" font-size="20" font-weight="700" fill="#201B0B">&#8594;</text>
+</svg>

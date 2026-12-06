@@ -1,0 +1,11 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 24" width="1200" height="24" aria-hidden="true">
+<style>
+  .run { animation: run 4s ease-in-out infinite; }
+  @keyframes run { 0% { transform: translateX(0); } 50% { transform: translateX(1080px); } 100% { transform: translateX(0); } }
+  @media (prefers-reduced-motion: reduce) { * { animation: none !important; } }
+</style>
+<defs><linearGradient id="l" x1="0" x2="1"><stop offset="0" stop-color="#F4C542" stop-opacity="0"/><stop offset=".5" stop-color="#F4C542" stop-opacity=".7"/><stop offset="1" stop-color="#F4C542" stop-opacity="0"/></linearGradient>
+<radialGradient id="g"><stop offset="0" stop-color="#F4C542"/><stop offset="1" stop-color="#F4C542" stop-opacity="0"/></radialGradient></defs>
+<rect x="0" y="11" width="1200" height="2" fill="url(#l)"/>
+<g class="run"><circle cx="60" cy="12" r="12" fill="url(#g)"/><circle cx="60" cy="12" r="4" fill="#F4C542"/></g>
+</svg>
