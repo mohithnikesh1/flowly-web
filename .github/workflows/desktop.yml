@@ -1,0 +1,57 @@
+# Builds the Flowly desktop app (the `desktop` folder) for Mac (one "universal" app for Intel and Apple silicon) and
+# Windows on GitHub's own computers, and puts the installers in a draft release (Releases page) for you to check and
+# publish. It never runs on a normal website push: start it from the Actions tab ("Run workflow"), or push a tag like
+# v0.1.0.
+name: Build desktop apps
+
+on:
+  workflow_dispatch:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: write # needed to create the draft release and upload the installers
+
+jobs:
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - platform: macos-latest
+            args: --target universal-apple-darwin
+          - platform: windows-latest
+            args: ""
+    runs-on: ${{ matrix.platform }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: desktop/package-lock.json
+
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          # A universal Mac app is built for both Mac chip types.
+          targets: ${{ matrix.platform == 'macos-latest' && 'aarch64-apple-darwin,x86_64-apple-darwin' || '' }}
+
+      - uses: swatinem/rust-cache@v2
+        with:
+          workspaces: "./desktop/src-tauri -> target"
+
+      - run: npm ci
+        working-directory: desktop
+
+      - uses: tauri-apps/tauri-action@v0
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        with:
+          projectPath: desktop
+          tagName: v__VERSION__
+          releaseName: "Flowly v__VERSION__"
+          releaseBody: "Test build, not signed yet. Windows: More info, then Run anyway. Mac: if it is blocked, System Settings > Privacy & Security > Open Anyway."
+          releaseDraft: true
+          prerelease: false
+          args: ${{ matrix.args }}

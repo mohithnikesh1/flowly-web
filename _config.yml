@@ -1,0 +1,5 @@
+# GitHub Pages builds this site with Jekyll. These folders are not part of the website, so they are left out of it:
+# the desktop app (built separately by .github/workflows/desktop.yml) and the tests.
+exclude:
+  - desktop
+  - tests
