@@ -1,38 +1,31 @@
----
-title: Goal Planner
-emoji: 👁
-colorFrom: green
-colorTo: red
-sdk: static
-pinned: false
-license: other
----
+# Flowly
 
-Check out the configuration reference at https://huggingface.co/docs/hub/spaces-config-reference
+A goal, habit and calendar planner with **Orion**, an AI planning assistant you can type to or talk to.
 
+**Use it:** https://mohithnikesh1.github.io/flowly-web/
 
-# Goal Planner
+## What it does
+- **Planner:** goals with milestones, one-time and repeating tasks, Today, Week and Month views, rescheduling, and an
+  Overdue page.
+- **Habits you are cutting down on:** daily check-ins, a consistency score and streaks.
+- **Progress:** a completion chart, check-in history, and points with seven ranks.
+- **Orion:** suggests changes that you review and apply (with Undo), finds things for you, and talks with you by
+  voice. A free account with a confirmed email is needed for Orion; guests get the full planner.
+- **Looks after you:** light, dark or system theme, installable on a phone's home screen, reduced motion respected.
 
-A personal goal, milestone and calendar planner using a Hugging Face Static Space and Supabase, with an AI planning assistant.
+## Desktop app
+Windows and Mac apps are on the [Releases](https://github.com/mohithnikesh1/flowly-web/releases) page, and the login
+page offers the right one. They are test builds and not signed yet:
+- **Windows** may say the publisher is unknown: choose More info, then Run anyway.
+- **Mac** may block it the first time: System Settings, Privacy & Security, Open Anyway.
 
-**Status:** Phase 1 (planner) and Phase 2 (AI assistant, including recording by chat, schedule editing and AI-assisted deletion) are complete and live. Phase 3 (voice and public sign-up) has not started.
+## How it's built
+- **The site:** plain HTML, CSS and JavaScript with no build step, served by GitHub Pages.
+- **Login, data and Orion's server side:** run on Supabase. Row-level security keeps each person's data their own.
+- **No secrets here.** `config.js` holds only Supabase's publishable key, which is meant to be public. The AI key stays
+  on the server.
+- **`desktop/`:** the desktop app (Tauri), built by `.github/workflows/desktop.yml`.
+- **`tests/`:** the site's tests. Run them with Node 22 or newer: `node --test "tests/*.test.*"`.
 
-- Today / Week / Month calendar and individual rescheduling
-- Goal and milestone management
-- One-time and repeating tasks with completion history
-- Avoidance check-ins, consistency score and streaks
-- Goal pause/resume and archive with preserved history
-- AI assistant that proposes changes you review and apply, with a 24-hour Undo
-
-Implementation rules and limitations: [PHASE1_NOTES.md](PHASE1_NOTES.md) and [PHASE2_NOTES.md](PHASE2_NOTES.md).
-Agent handoff: [CLAUDE_HANDOFF.md](CLAUDE_HANDOFF.md).
-Original Phase 1 install steps (history): [START_HERE.md](START_HERE.md).
-
-Keep OpenAI and Supabase privileged keys out of this repository. The OpenAI key lives only in Supabase Edge Function secrets. config.js uses only the Supabase publishable key.
-
-
-## UI redesign
-The Quiet Precision interface combines charcoal/lavender styling, a daily timeline, responsive navigation and reduced-motion-aware animations. See `UI_UPDATE.md` for installation. This UI update needs no additional SQL beyond the existing Phase 1 prerequisite.
-
-## Optional fluid motion update
-See [FLUID_UPDATE.md](FLUID_UPDATE.md). Open `preview-login.html` locally for a disconnected sample preview; `index.html` remains the real login entry.
+To try the site on your own computer, serve this folder and open the address it prints, for example
+`python -m http.server 8765 --bind 127.0.0.1`, then http://127.0.0.1:8765/.
