@@ -178,7 +178,7 @@ const onMac = /Macintosh/.test(ua) && !(navigator.maxTouchPoints > 1);
 if (desktopBox && !inDesktopApp && (onWindowsPc || onMac)) {
   if (onMac) {
     const link = byId('desktop-download-link');
-    link.href = 'https://github.com/mohithnikesh1/flowly-web/releases/download/v0.1.0/Flowly_0.1.0_universal.dmg';
+    link.href = 'https://github.com/mohithnikesh1/flowly-web/releases/download/v0.1.1/Flowly_0.1.1_universal.dmg';
     byId('desktop-download-note').textContent = 'Free for Mac, Intel and Apple silicon (version 0.1). Open the file and drag Flowly to Applications. If macOS blocks it the first time: System Settings, Privacy & Security, Open Anyway.';
   }
   desktopBox.hidden = false;
