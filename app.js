@@ -2,6 +2,14 @@
 'use strict';
 const C = PlannerCore;
 const LOGIN_PAGE = document.body.dataset.preview === 'true' ? 'preview-login.html' : 'index.html';
+// The installed Tauri client has only account and planner screens.
+if (typeof window !== 'undefined' && ('__TAURI_INTERNALS__' in window || '__TAURI__' in window)) {
+  const brand = document.querySelector('a.brand');
+  brand.removeAttribute('href');
+  brand.removeAttribute('title');
+  brand.removeAttribute('aria-label');
+  document.querySelector('[data-pane="account"] a[href="index.html?home=1"]')?.closest('.settings-row')?.remove();
+}
 const client = supabase.createClient(SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY);
 const db = new PlannerData(client);
 const $ = id => document.getElementById(id);

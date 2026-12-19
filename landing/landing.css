@@ -54,6 +54,7 @@
   color: inherit;
 }
 .lp-return:focus-visible { outline: 3px solid currentColor; outline-offset: 4px }
+[data-desktop] .lp-return :is(svg,span) { display:none }
 .lp-return span {font-weight:650;letter-spacing:-.025em;padding-left:10px;border-left:1px solid #132b4930}
 .lp-return:hover span {text-decoration:underline;text-underline-offset:4px}
 

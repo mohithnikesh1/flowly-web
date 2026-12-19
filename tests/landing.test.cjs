@@ -33,8 +33,21 @@ test('each account link uses a mode the entry script understands', () => {
   }
 });
 
-test('Tauri and installed web apps start at login and can visit the public homepage', () => {
-  for (const setup of [{tauri:'__TAURI_INTERNALS__'}, {tauri:'__TAURI__'}, {standalone:true}, {ios:true}]) {
+test('desktop always starts at the account screen, including legacy Home links', () => {
+  for (const tauri of ['__TAURI_INTERNALS__','__TAURI__']) {
+    for (const query of ['', '?home=1', '?auth=login', '?home=1&auth=unknown', '?home=1&auth=signup']) {
+      const dataset = entry(query, {tauri});
+      assert.equal(dataset.account,query.includes('auth=signup')?'signup':'login');
+      assert.equal(dataset.desktop,'');
+      assert.equal(dataset.installed,'');
+      assert.equal(dataset.home,undefined);
+    }
+  }
+  assert.equal(entry('?home=1').home,'');
+});
+
+test('standalone web apps retain explicit homepage navigation', () => {
+  for (const setup of [{standalone:true}, {ios:true}]) {
     const dataset = entry('', setup);
     assert.equal(dataset.account, 'login');
     assert.ok('installed' in dataset);

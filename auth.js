@@ -222,6 +222,13 @@ guestButton.addEventListener('click', () => {
 // touch screen.
 const desktopBox = byId('desktop-download');
 const inDesktopApp = '__TAURI_INTERNALS__' in window || '__TAURI__' in window;
+if (inDesktopApp) {
+  // Retain the wordmark without a link back to the website.
+  const brand = document.querySelector('.lp-return');
+  brand.removeAttribute('href');
+  brand.removeAttribute('aria-label');
+  byId('landing').remove();
+}
 const ua = navigator.userAgent;
 const onWindowsPc = /Windows NT/.test(ua) && !/Mobile|Xbox/.test(ua);
 const onMac = /Macintosh/.test(ua) && !(navigator.maxTouchPoints > 1);
