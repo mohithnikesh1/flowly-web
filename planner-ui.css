@@ -1,0 +1,1452 @@
+/* Flowly workspace. Loaded only by the planner and its disconnected preview.
+   Keep the existing responsive shell, native controls, motion preferences and data states. */
+@font-face {
+  font-family: "DM Sans";
+  src: url("landing/fonts/dm-sans.woff2") format("woff2");
+  font-weight: 100 1000;
+  font-display: swap;
+}
+
+
+:root {
+  --font: "DM Sans", system-ui, sans-serif;
+  --r-sm: 10px;
+  --r-md: 14px;
+  --r-lg: 16px;
+  --r-track: 11px;
+  --r-mark: 24px;
+  --toolbar: 72px;
+  --move: cubic-bezier(.22, .78, .22, 1);
+  --tier-art: url("landing/art/flower.png");
+}
+/* The base stylesheet chooses the color scheme for System, Light and Dark. */
+.planner-body {
+  --bg: light-dark(var(--flowly-paper),#17181a);
+  --surface: light-dark(#fff,#222326);
+  --surface-2: light-dark(#eaf0f6,#2e3033);
+  --surface-3: light-dark(#dfe2e5,#3b3d41);
+  --separator: light-dark(#dfe2e5,#ffffff1c);
+  --label: light-dark(var(--flowly-ink),#f6f6f4);
+  --label-2: light-dark(var(--flowly-copy),#b9bcc0);
+  --label-3: light-dark(#7d8288,#9fa3a8);
+  --material: light-dark(rgb(255 253 247 / 96%),rgb(23 24 26 / 94%));
+  --accent-fill: var(--flowly-yellow);
+  --accent-hover: #ffda66;
+  --accent-press: #f2bd27;
+  --accent-soft: light-dark(#fff2c9,#46391d);
+  --nav-active: light-dark(#ffe282,#ffce44);
+  --nav-active-label: var(--flowly-ink);
+  --focus: light-dark(#2455c3,#92bbff);
+  --link: light-dark(#164876,#ffda72);
+  --on-accent: var(--flowly-ink);
+  --bar: light-dark(#ac7410,#ffcf46);
+  --good: light-dark(#1b7248,#81dbad);
+  --panel-line: light-dark(#132b491c,#ffffff14);
+  --panel-shadow: 0 3px 12px light-dark(#13375308,#0001);
+  --side-bg: light-dark(var(--flowly-paper),#1c1d1f);
+  --button-ink: light-dark(var(--flowly-ink),#f9f6ed);
+  --button-text: light-dark(#fff,#23221e);
+  --state-copy: light-dark(#3f3a28,#d5d6d8);
+  --ring: light-dark(#21734b,#80dbaf);
+}
+
+.planner-body { letter-spacing: -.012em }
+/* Keep text and working surfaces clear. Let the homepage sky show at the edges. */
+:root[data-theme="light"] .planner-body,
+:root:not([data-theme]) .planner-body {
+  --sky-opacity: light-dark(transparent,#17181a);
+  background:
+    linear-gradient(var(--sky-opacity),var(--sky-opacity)),
+    linear-gradient(115deg,var(--bg) 37%,light-dark(#fffdf79c,#17181a) 75%,transparent),
+    var(--flowly-dots) center/19px 19px,var(--flowly-sky);
+  background-attachment:fixed;
+}
+.planner-body .guest-banner{box-shadow:0 0 0 1px var(--panel-line)}
+.planner-body .topbar #quick-task,.planner-body .guest-banner button{border-radius:13px}
+.planner-body :where(h1,h2,h3,h4,p,span,button) { overflow-wrap: anywhere }
+.planner-body :where(h1,h2,h3,h4) { text-wrap: pretty }
+.planner-body :focus-visible { outline-color: var(--focus) }
+.planner-body button { letter-spacing: -.015em }
+.planner-body button.primary { font-weight: 670 }
+.planner-body button.primary:enabled:hover { transform: translateY(-1px); box-shadow: 0 4px 12px #f1bc3040 }
+.planner-body button.primary:enabled:active { transform: translateY(0) scale(.975) }
+.planner-body .segmented { padding: 4px; gap: 2px }
+.planner-body .segmented button { border-radius: 8px; font-weight: 560 }
+.planner-body .segmented :is([aria-checked=true],[aria-selected=true],[aria-pressed=true]) {
+  background: var(--button-ink);
+  color: var(--button-text);
+  box-shadow: 0 1px 3px #26231b10;
+}
+.planner-body .list-group, .planner-body .progress-overview {
+  box-shadow: 0 0 0 1px var(--panel-line), var(--panel-shadow);
+}
+.planner-body .group-title {
+  margin-left: 1px;
+  font-size: 14px;
+  letter-spacing: -.018em;
+  font-weight: 660;
+  color: var(--label-2);
+}
+.planner-body .page-heading h1, #schedule-heading:not(.is-numeral), .history-heading h1 {
+  font-weight: 690;
+  letter-spacing: -.048em;
+  line-height: 1.14;
+}
+
+/* Navigation. The existing selection glider follows keyboard, pointer and route changes. */
+@media (min-width:681px) {
+  .sidebar {
+    background: var(--side-bg);
+    border-right: 1px solid var(--separator);
+    padding-top: 24px;
+  }
+  .main-nav { gap: 6px }
+  .main-nav button, .sidebar .selection-glider { border-radius: 14px }
+  .main-nav button { min-height: 46px; font-weight: 565; color: var(--label-2) }
+  .main-nav button .icon { width: 20px; height: 20px }
+  .main-nav button[aria-current=page], .sidebar .account[aria-current=page] {
+    color: var(--nav-active-label);
+    font-weight: 680;
+  }
+  .main-nav button[aria-current=page] .icon { color: inherit }
+  .sidebar .account[aria-current=page] #welcome-message { color: #514328 }
+  .main-nav .nav-count {
+    min-width: 23px;
+    padding: 3px 6px;
+    font-size: 12px;
+    line-height: 1.35;
+    font-weight: 640;
+    border-radius: 9px;
+    color: var(--label);
+    background: var(--surface-2);
+  }
+  .main-nav button[aria-current=page] .nav-count { background: #fff8; color: #372c12 }
+  .main-nav button:not([aria-current=page]):hover, .sidebar .account:not([aria-current=page]):hover { background: var(--surface-2); color: var(--label) }
+  .topbar #page-name { font-size: 20px; letter-spacing: -.04em; font-weight: 680 }
+  .topbar .actions { gap: 10px }
+  .topbar :is(#quick-task,.ask-button) { min-height: 40px; padding-inline: 16px }
+  .topbar .ask-button { background: var(--surface); box-shadow: 0 0 0 1px var(--panel-line) }
+  .topbar .ask-button:hover { background: var(--surface-2) }
+  .topbar .ask-button[aria-expanded=true] { background: var(--accent-soft); color: var(--label) }
+  .topbar .icon-button { border-radius: 50% }
+  #refresh-button .icon { transition: rotate .48s var(--move) }
+  #refresh-button:enabled:hover .icon { rotate: 100deg }
+}
+@media (min-width:1024px) {
+  .sidebar { padding-inline: 16px }
+  .sidebar .brand { padding: 0 10px 39px; gap: 9px }
+  .brand-symbol { height: 33px }
+  .brand-wordmark { height: 24px }
+  .main-nav button { padding-inline: 14px }
+  .sidebar-bottom .account { padding: 10px; border-radius: 14px }
+  .account-text strong { overflow: hidden; white-space: nowrap; text-overflow: ellipsis }
+  .sidebar-bottom .avatar { width: 38px; height: 38px; background: var(--accent-soft); color: var(--label) }
+}
+@media (min-width:1280px) {
+  .planning-layout { gap: clamp(24px,2.5vw,40px) }
+  #planner, #startup-error { max-width: 1500px }
+}
+
+
+/* Existing Today modes use the same content and different illustration treatments. */
+.tier-card {
+  --start: light-dark(#fff3cd,#352f21);
+  --end: light-dark(#ffe19c,#504022);
+  position: relative;
+  overflow: hidden;
+  isolation: isolate;
+  padding: 22px clamp(20px,2vw,32px);
+  background: linear-gradient(110deg,var(--start) 15%,var(--end));
+  box-shadow: inset 0 0 0 1px var(--panel-line);
+  container-type: inline-size;
+}
+.tier-building {
+  --start: light-dark(#e7f7ee,#1c3029);
+  --end: light-dark(#ceefdf,#244236);
+  --tier-art: url("landing/art/clock.png");
+}
+.tier-restart {
+  --start: light-dark(#f2eefe,#2b263b);
+  --end: light-dark(#e9defc,#3b3153);
+}
+
+
+
+
+
+
+.tier-card .tier-title {
+  max-width: 73%;
+  font-size: clamp(23px,2.25vw,36px);
+  letter-spacing: -.045em;
+  font-weight: 680;
+  line-height: 1.13;
+}
+.tier-card .tier-copy { font-size: 15px; max-width: 72%; color: var(--state-copy); text-wrap: pretty }
+
+
+
+
+ .tier-col-day{ color: var(--state-copy); font-weight: 520 }
+.tier-col-day{ white-space: nowrap }
+
+
+
+
+
+.tier-card .tier-action { max-width: min(100%,480px) }
+.tier-card .tier-next-copy, .tier-card .tier-for { overflow-wrap: anywhere }
+#planning-view[data-plan=closed] .planning-main { width: 100%; margin-inline: auto }
+@container (max-width:565px) {
+  .tier-card .tier-title { font-size: 23px; max-width: 78% }
+  .tier-card .tier-copy { max-width: 73%; font-size: 14px }
+
+
+
+
+}
+@container (max-width:424px) {
+  .tier-card .tier-chart { max-width: 100%; gap: clamp(3px,1.6cqw,7px) }
+}
+
+
+/* Date plaque, view switcher and seven-day rail. */
+.schedule-header { margin-bottom: 16px; align-items: center }
+#schedule-heading.is-numeral { align-items: center; gap: 14px }
+.date-numeral {
+  display: grid;
+  place-items: center;
+  width: 54px;
+  height: 56px;
+  padding-top: 10px;
+  flex: none;
+  position: relative;
+  font-size: 29px;
+  font-weight: 750;
+  color: var(--label);
+  letter-spacing: -.05em;
+  background: linear-gradient(#ff805f 14px, var(--surface) 14px);
+  border-radius: 14px;
+  box-shadow: 0 1px 0 1px var(--panel-line), 0 5px 9px #4730040b;
+}
+.date-numeral::before,.date-numeral::after {
+  content: "";
+  position: absolute;
+  top: -3px;
+  left: 23%;
+  width: 4px;
+  height: 9px;
+  border-radius: 6px;
+  background: #494445;
+  box-shadow: 0 1px 1px #43281d25;
+}
+.date-numeral::after { left: auto; right: 23% }
+.date-meta { padding: 0; gap: 2px }
+.date-weekday-name { font-weight: 710; font-size: 25px; line-height: 1.08; letter-spacing: -.04em }
+.date-month { font-size: 15px; font-weight: 490; letter-spacing: -.015em }
+#schedule-subtitle { margin-top: 10px; font-weight: 480 }
+.date-controls { gap: 3px; background: var(--surface); padding: 3px; border-radius: 28px; box-shadow: 0 0 0 1px var(--panel-line) }
+.date-controls :is(.icon-button,.plain) { color: var(--label); border-radius: 50%; background: transparent }
+.date-controls .plain { font-weight: 620; border-radius: 22px }
+.date-controls button:hover { background: var(--surface-2) }
+.schedule-toolbar { margin-bottom: 16px }
+#day-summary {
+  display: inline-flex;
+  gap: 8px;
+  align-items: center;
+  font-weight: 550;
+  white-space: nowrap;
+}
+@property --completed { syntax: "<angle>"; initial-value: 0turn; inherits: true }
+#day-summary::before {
+  content: "";
+  width: 18px;
+  height: 18px;
+  flex: none;
+  border-radius: 50%;
+  background: conic-gradient(var(--ring) var(--completed), var(--surface-3) 0);
+  mask-image: radial-gradient(circle closest-side,transparent 61%,black 66%);
+  transition: --completed .48s var(--move);
+}
+.week-strip {
+  padding: 4px;
+  background: var(--surface);
+  box-shadow: 0 0 0 1px var(--panel-line), var(--panel-shadow);
+  border-radius: var(--r-md);
+  margin-bottom: 21px;
+}
+.week-strip button { gap: 2px; border-radius: 15px; min-height: 65px; padding: 5px 0 }
+.week-strip .date-weekday { font-weight: 570 }
+.week-strip .date-number { height: 27px; width: 32px; font-weight: 690 }
+.week-strip .date-dot { border-radius: 50% }
+.week-strip .selection-glider { display: block; border-radius: 15px; background: var(--accent-fill) }
+.week-strip button.is-selected, .week-strip button.is-selected .date-number { color: var(--on-accent); background: transparent }
+.week-strip button.is-selected { background: var(--accent-fill) }
+.week-strip .is-selected .date-dot.has-tasks { background: #63480b }
+.week-strip .is-selected .date-dot.has-tasks.all-done { background: #086339 }
+
+
+/* Task and habit panels. Keep menus outside the clipping boundary of a row. */
+#day-agenda .agenda-row { min-height: 66px; gap: 13px }
+#day-agenda .row-copy h3 { font-weight: 610; letter-spacing: -.02em }
+#day-agenda .row-meta { font-weight: 440; font-size: 13px }
+.row-time { white-space: nowrap; font-size: 13px; font-weight: 540; font-variant-numeric: tabular-nums }
+.agenda-group .list-group > .agenda-row:first-child { border-top-left-radius: var(--r-md); border-top-right-radius: var(--r-md) }
+.agenda-group .list-group > .agenda-row:last-child { border-bottom-left-radius: var(--r-md); border-bottom-right-radius: var(--r-md) }
+.agenda-row:has(.action-menu[open]) { z-index: 5 }
+#day-agenda .agenda-row .check-button { transition: background .2s, box-shadow .2s, transform .28s var(--move) }
+#day-agenda .agenda-row .check-button:not(.checked):enabled:hover {
+  background: var(--accent-soft);
+  transform: scale(1.12);
+  box-shadow: inset 0 0 0 2px var(--bar), 0 0 0 4px var(--accent-soft);
+}
+#day-agenda .agenda-row .check-button:active { transform: scale(.89) }
+#day-agenda .empty-state, #goals-list > .empty-state {
+  background: var(--surface);
+  padding: 24px;
+  border: 1px dashed color-mix(in srgb, var(--label-2) 36%, transparent);
+  border-radius: var(--r-md);
+}
+#day-agenda .empty-title, #goals-list .empty-title { font-size: 18px; letter-spacing: -.025em; font-weight: 630 }
+#goals-list > .empty-state { max-width: 580px }
+#goals-list > .empty-state::before {
+  content: "";
+  display: block;
+  width: 84px;
+  aspect-ratio: 1;
+  margin-bottom: 14px;
+  background: url("landing/art/check.png") center / contain no-repeat;
+}
+#calendar-grid .calendar-day { transition: background-color .24s, box-shadow .24s }
+#calendar-grid .calendar-day.is-selected { box-shadow: inset 0 0 0 2px var(--accent-fill) }
+#calendar-grid .day-number { border-radius: 50% }
+#calendar-grid .date-number, #calendar-grid .day-number { font-variant-numeric: tabular-nums }
+#calendar-grid .calendar-event .goal-dot, .rail-row-head .goal-dot { border-radius: 50% }
+#day-agenda .agenda-heading { margin: 25px 0 11px; letter-spacing: -.028em; font-size: 18px; font-weight: 650 }
+.focus-panel .group-title { color: var(--label); font-size: 18px; font-weight: 680; letter-spacing: -.035em; padding: 0 }
+.focus-panel > .group-title { margin-top: 0 }
+.focus-panel .rail-row { padding: 16px 17px 18px }
+.focus-panel .rail-row-head h3 { font-weight: 650; letter-spacing: -.024em; line-height: 1.3 }
+.focus-panel .rail-row-head button { flex: none; white-space: nowrap; font-size: 13px; font-weight: 600 }
+.focus-panel .rail-row p { font-size: 14px }
+.focus-panel .rail-row .actions { display: flex; flex-wrap: wrap; gap: 5px; margin-top: 15px }
+.focus-panel .rail-row .actions button { flex: 1 0 auto; font-size: 13px; border-radius: 24px; min-height: 36px }
+.focus-panel .rail-row .actions button:enabled:hover { background: var(--accent-soft); color: var(--label) }
+.rail-progress .progress-track { height: 6px }
+.rail-progress .progress-fill { background: var(--bar) }
+.rail-header .plain { font-size: 14px; font-weight: 600 }
+#focus-checkins .dot { border-radius: 50%; width: 11px; height: 11px }
+#focus-goals .rail-row-head .icon { width: 16px; height: 16px }
+
+/* Goals: room for the next milestone, including long names. */
+#goals-list .goal-list {
+  display: grid;
+  grid-template-columns: repeat(auto-fill,minmax(min(100%,280px),1fr));
+  gap: 18px;
+  overflow: visible;
+  background: transparent;
+  box-shadow: none;
+}
+#goals-list .goal-row {
+  --goal-color: var(--card-accent,var(--g7));
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  justify-content: flex-start;
+  gap: 20px;
+  padding: 22px;
+  min-width: 0;
+  min-height: 205px;
+  background: linear-gradient(140deg,color-mix(in srgb,var(--goal-color) 8%,transparent),transparent 64%),var(--surface);
+  border: 1px solid var(--panel-line);
+  border-radius: var(--r-lg);
+  box-shadow: var(--panel-shadow);
+  transition: transform .32s var(--move), box-shadow .32s var(--move), border-color .25s;
+}
+.goal-row:has(.goal-c0) { --card-accent: var(--g0) }
+.goal-row:has(.goal-c1) { --card-accent: var(--g1) }
+.goal-row:has(.goal-c2) { --card-accent: var(--g2) }
+.goal-row:has(.goal-c3) { --card-accent: var(--g3) }
+.goal-row:has(.goal-c4) { --card-accent: var(--g4) }
+.goal-row:has(.goal-c5) { --card-accent: var(--g5) }
+.goal-row:has(.goal-c6) { --card-accent: var(--g6) }
+#goals-list .goal-row::before { content: none }
+#goals-list .goal-row::after {
+  content: "";
+  position: absolute;
+  height: 21px;
+  width: 21px;
+  right: 21px;
+  top: 24px;
+  background: var(--label-2);
+  mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M6 18 18 6M6 6h12v12'/%3E%3C/svg%3E") center/contain no-repeat;
+  transition: transform .3s var(--move);
+}
+.goal-row-copy { gap: 6px }
+.goal-row-title { flex-direction: column; align-items: flex-start; gap: 15px; font-size: 20px; font-weight: 680; letter-spacing: -.035em }
+.goal-row-title .goal-dot {
+  width: 41px;
+  height: 41px;
+  border-radius: 15px;
+  background: color-mix(in srgb, var(--goal-color) 24%, var(--surface));
+  display: grid;
+  place-items: center;
+}
+.goal-row-title .goal-dot::before {
+  content: "";
+  width: 23px;
+  height: 23px;
+  background: color-mix(in srgb,var(--goal-color) 43%,var(--label));
+  mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.8' stroke-linejoin='round' stroke-linecap='round'%3E%3Cpath d='M5 21V4c5-5 9 4 15-1v11c-6 5-10-4-15 1'/%3E%3C/svg%3E") center/contain no-repeat;
+}
+.goal-row[data-kind=avoidance] .goal-dot::before {
+  mask-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.8' stroke-linejoin='round' stroke-linecap='round'%3E%3Cpath d='M12 2 4 5v6q0 7 8 11 8-4 8-11V5Z M8 12l3 3 5-6'/%3E%3C/svg%3E");
+}
+.goal-row-sub { padding: 0; line-height: 1.48; white-space: normal; overflow: visible }
+.goal-row-trail { flex-direction: row; align-items: center; gap: 14px; width: 100% }
+.goal-row-trail:empty { display: none }
+.goal-row-figure { font-size: 14px; font-weight: 630; color: var(--label) }
+.goal-row-trail .progress-track { height: 7px; flex: 1 }
+.goal-row-trail .progress-fill { background: color-mix(in srgb,var(--goal-color) 78%,var(--label)) }
+@media (hover:hover) and (pointer:fine) {
+  #goals-list .goal-row:enabled:hover {
+    transform: translateY(-4px);
+    border-color: color-mix(in srgb,var(--goal-color) 47%,var(--panel-line));
+    box-shadow: 0 14px 32px -15px #42320029;
+  }
+  #goals-list .goal-row:hover::after { transform: translate(2px,-2px) }
+}
+#goals-list .goal-row:enabled:active { transform: scale(.985) }
+
+
+/* Progress, profile and sheets. */
+.planner-body :is(.rank-chip,.rank-card)[data-rank] :is(.rank-chip-points,.rank-points) {
+  color: color-mix(in srgb,var(--rank) 38%,var(--label));
+  background: none;
+  font-weight: 680;
+}
+.rank-card .rank-name { letter-spacing: -.04em; font-weight: 690 }
+.rank-card .rank-ladder { gap: 9px }
+.rank-card .rank-step {
+  flex: 1;
+  padding: 11px 8px;
+  border-radius: 15px;
+  font-weight: 580;
+  background: color-mix(in srgb, var(--surface) 80%, transparent);
+  border: 1px solid var(--panel-line);
+}
+.rank-card .rank-step.is-done { color: color-mix(in srgb,var(--rank) 33%,var(--label)) }
+.rank-card .rank-step.is-current {
+  border-color: var(--rank);
+  color: color-mix(in srgb,var(--rank) 22%,var(--label));
+  background: color-mix(in srgb,var(--rank) 17%,var(--surface));
+  box-shadow: 0 3px 8px -2px color-mix(in srgb,var(--rank) 17%,transparent);
+}
+.rank-card .rank-step-icon { margin-bottom: 2px }
+.progress-overview .stat-card strong { letter-spacing: -.04em; font-weight: 680 }
+#settings-view .settings-link { min-height: 65px }
+#settings-view .settings-link-icon { width: 34px; height: 34px; background: #ffe08a; color: #312809; border-radius: 12px }
+#settings-view .settings-link[data-settings=appearance] .settings-link-icon { background: #ded2fc; color: #483566 }
+#settings-view .settings-link[data-settings=calendar] .settings-link-icon { background: #ffd1bf; color: #682f17 }
+#settings-view .settings-link[data-settings=voice] .settings-link-icon { background: #bfeee0; color: #154937 }
+#settings-view .settings-link[data-settings=history] .settings-link-icon { background: #caddfc; color: #28426c }
+#settings-view .settings-link-text { font-weight: 590; gap: 2px }
+#settings-view .settings-link-text small { font-weight: 440 }
+#settings-view .settings-link + .settings-link::before { left: 62px }
+#settings-view .settings-link[aria-current=page] .settings-link-text > span { color: var(--label); font-weight: 680 }
+.planner-body dialog::backdrop { background: rgb(20 18 12 / 28%); backdrop-filter: blur(5px) }
+.planner-body dialog { box-shadow: 0 20px 90px -24px #17131157, 0 0 0 1px var(--panel-line) }
+.planner-body dialog .dialog-header h2 { font-weight: 690; font-size: 24px; letter-spacing: -.04em }
+.planner-body dialog .dialog-actions button { border-radius: 26px }
+.planner-body .settings-row .segmented { max-width: 100% }
+@media (prefers-reduced-transparency:reduce) {
+  .planner-body dialog::backdrop { backdrop-filter: none }
+}
+
+@media (max-width:1279px) {
+  .focus-panel { margin-top: 20px }
+}
+@media (max-width:1023px) {
+  :root { --toolbar: 65px }
+  /* Keep the Settings heading in the accessibility tree while a subpage is open. */
+  #settings-view[data-section] .page-heading {
+    display: block;
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    margin: 0;
+  }
+  .topbar .actions { gap: 6px }
+  .topbar :is(#quick-task,.ask-button) { padding-inline: 12px }
+  .sidebar .main-nav { gap: 5px }
+}
+@media (max-width:860px) {
+  .rank-card .rank-step { flex: 1 1 20%; min-width: 75px }
+  #day-agenda .agenda-row:not([data-occurrence]) { align-items: flex-start; flex-direction: column; gap: 10px; padding: 16px }
+  #day-agenda .agenda-row:not([data-occurrence]) .actions { width: 100%; flex-wrap: wrap; gap: 6px }
+  #day-agenda .agenda-row:not([data-occurrence]) .actions > button { flex: 1 0 auto; font-size: 14px; padding-inline: 10px; min-height: 40px }
+}
+@media (max-width:680px) {
+  :root { --toolbar: 60px; --r-md: 16px; --r-lg: 21px }
+  .topbar { min-height: calc(60px + env(safe-area-inset-top)) }
+  .topbar .actions { gap: 4px }
+  .topbar :is(.icon-button,#quick-task,.ask-button) { border-radius: 25px; min-height: 40px }
+  .workspace { padding-bottom: calc(102px + env(safe-area-inset-bottom)) }
+  .sidebar {
+    padding: 6px max(7px,env(safe-area-inset-right)) calc(6px + env(safe-area-inset-bottom)) max(7px,env(safe-area-inset-left));
+    background: var(--side-bg);
+  }
+  .sidebar .main-nav { gap: 2px }
+  .sidebar .main-nav button { min-height: 52px; border-radius: 16px; font-weight: 540 }
+  .sidebar .main-nav [aria-current=page]::after { display: none }
+  .sidebar .main-nav .selection-glider { display: block; border-radius: 16px }
+  .sidebar .main-nav [aria-current=page] { color: var(--nav-active-label); font-weight: 680 }
+  .sidebar .main-nav [aria-current=page] .tab-avatar { background: #fffa }
+  .tab-avatar .rank-badge { width: 13px; height: 13px; right: -7px; bottom: -1px; padding: 1px }
+  .tier-card { margin-bottom: 20px; padding: 18px }
+  .tier-card.tier-steady::after { top: 64px; width: min(22%,90px); right: 5% }
+  .tier-card.tier-steady::before { top: 64px; width: 35%; right: 0 }
+  .tier-card .tier-title { max-width: 74% }
+
+
+  .tier-card.tier-restart .tier-action { margin-top: 16px }
+  #schedule-heading.is-numeral { gap: 10px }
+  .date-numeral { width: 43px; height: 46px; font-size: 23px; border-radius: 12px; background: linear-gradient(#ff805f 11px,var(--surface) 11px) }
+  .date-weekday-name { font-size: 20px }
+  .date-month { font-size: 13px }
+  #schedule-heading:not(.is-numeral) { font-size: clamp(22px,6vw,28px) }
+  #schedule-subtitle { margin-top: 8px; font-size: 13px }
+  .schedule-header { align-items: center; margin-bottom: 13px }
+  .date-controls { gap: 0; padding: 2px }
+  .date-controls .plain { padding-inline: 6px; font-size: 13px }
+  .date-controls .icon-button { width: 36px; min-width: 36px }
+  .schedule-toolbar { gap: 9px 6px; margin-bottom: 11px }
+  .planner-body .schedule-toolbar .segmented { padding: 3px; gap: 1px }
+  .planner-body .schedule-toolbar .segmented button { padding: 4px clamp(7px,2.4vw,14px); min-height: 32px }
+  #day-summary { font-size: 12px; width: auto; margin-left: auto; gap: 6px }
+  #day-summary::before { width: 15px; height: 15px }
+  .schedule-toolbar:has(#layout-tabs:not([hidden])) #day-summary { margin-left: 0 }
+  .week-strip { margin-bottom: 17px }
+  .week-strip button { min-height: 60px; padding: 3px 0 }
+  .week-strip button,.week-strip .selection-glider { border-radius: 13px }
+  .week-strip .date-weekday { font-size: 11.5px }
+  .agenda-group { margin-bottom: 19px }
+  #day-agenda .agenda-row { gap: 9px; padding: 11px 12px }
+  #day-agenda .agenda-row .actions { gap: 3px }
+  #day-agenda .agenda-row .row-time { font-size: 12px }
+  #day-agenda .row-copy h3 { font-size: 15px }
+  #day-agenda .row-copy .row-meta { font-size: 12.5px }
+  .focus-panel .rail-row { padding: 14px 16px }
+  .focus-panel .rail-row .actions button { min-height: 42px }
+  #goals-list .goal-list { grid-template-columns: 1fr; gap: 13px }
+  #goals-list .goal-row { min-height: 0; padding: 18px 17px 18px 66px; gap: 13px }
+  .goal-row-title { font-size: 17px; padding-right: 21px; line-height: 1.28 }
+  .goal-row-title .goal-dot { position: absolute; left: 15px; top: 17px; width: 37px; height: 37px; border-radius: 13px }
+  #goals-list .goal-row::after { right: 15px; top: 17px; width: 17px; height: 17px }
+  .goal-row-sub { font-size: 13px }
+  .goal-row-figure { font-size: 13px }
+  .planner-body .filter-bar .segmented button { padding-inline: 10px }
+  .rank-card { padding: 17px; margin-bottom: 20px }
+  .rank-card .rank-head { gap: 10px }
+  .rank-card .rank-titles { gap: 5px }
+  .rank-card .rank-step { min-width: 58px; padding: 9px 4px; flex-basis: 21%; font-size: 12px }
+  .rank-card .rank-ladder { gap: 6px }
+  .rank-card .rank-name { font-size: 25px }
+  .rank-card .rank-points { font-size: 15px }
+  #settings-view .settings-link { min-height: 61px }
+}
+
+
+/* Play a short entrance on arrival. Nothing cycles while someone is reading a plan. */
+@keyframes greet {
+  0% { scale: .7; rotate: -18deg; opacity: 0 }
+  64% { scale: 1.055; rotate: 12deg; opacity: 1 }
+}
+@keyframes confetti-in {
+  from { opacity: 0; scale: .58 }
+}
+@keyframes goal-in {
+  from { opacity: 0; translate: 0 9px }
+}
+@keyframes date-in {
+  from { opacity: .4; rotate: -7deg; scale: .9 }
+}
+@keyframes date-arrive {
+  from { color: var(--label); background: transparent }
+}
+@media (prefers-reduced-motion:no-preference) {
+
+
+  html:not(.reduce-motion) .goal-list .goal-row { animation: goal-in .38s var(--move) backwards }
+  html:not(.reduce-motion) .goal-list .goal-row:nth-child(2) { animation-delay: 45ms }
+  html:not(.reduce-motion) .goal-list .goal-row:nth-child(3) { animation-delay: 90ms }
+  html:not(.reduce-motion) .goal-list .goal-row:nth-child(n+4) { animation-delay: 120ms }
+  html:not(.reduce-motion) .date-numeral { animation: date-in .34s var(--move); transform-origin: 50% 0 }
+  html:not(.reduce-motion) .week-strip.has-glider button.is-selected { animation: date-arrive .24s ease-in backwards }
+  html:not(.reduce-motion) .rank-ladder .rank-step.is-current { animation: goal-in .48s .1s var(--move) backwards }
+}
+
+
+/* The effective panel width can be narrow on either side of a layout breakpoint. */
+#settings-view .settings-detail { min-width: 0; container-type: inline-size }
+@container (max-width:455px) {
+  #settings-view #tier-choice {
+    display: grid;
+    width: 100%;
+    grid-template-columns: repeat(2,minmax(0,1fr));
+    border-radius: 18px;
+    gap: 4px;
+  }
+  #tier-choice button { padding-inline: 5px; min-height: 35px; white-space: normal }
+  #settings-view .settings-row:has(#theme-choice) { flex-wrap: wrap }
+  #theme-choice button { padding-inline: 11px }
+}
+
+
+.topbar .rank-chip { flex: none }
+.rank-chip-points, .toolbar-title #page-name { white-space: nowrap }
+@media (max-width:620px), (min-width:681px) and (max-width:840px) {
+  .topbar .orion-start-label, .topbar .ask-button .button-text {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+  .topbar .orion-start { padding: 4px; gap: 0 }
+  .topbar .orion-start-icon { width: 34px; height: 34px }
+  .topbar .ask-button { min-width: 44px; width: 44px; padding: 0; justify-content: center }
+}
+@media (min-width:380px) and (max-width:620px) {
+  .toolbar-title + .orion:not(.is-live) { margin-left: 6px }
+}
+@media (max-width:480px) {
+  .topbar #quick-task .button-text { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap }
+  .topbar #quick-task { min-width: 44px; padding-inline: 0 }
+}
+@media (max-width:360px) {
+  .topbar { gap: 4px; padding-inline: 11px }
+  .topbar .actions { gap: 2px }
+  .topbar .rank-chip { padding-inline: 6px }
+  .topbar .toolbar-mark { height: 22px }
+  .toolbar-title { margin-right: 0 }
+  .tier-card { padding: 15px }
+  .tier-card .tier-title { font-size: 21px }
+  .tier-card .tier-copy { font-size: 13px; max-width: 72% }
+
+
+
+  .planner-body .schedule-toolbar .segmented button { font-size: 12px; padding-inline: 6px }
+  .date-weekday-name { font-size: 18px }
+  .date-month { font-size: 12px }
+  .date-controls .plain { font-size: 12px; padding-inline: 2px }
+  .date-controls .icon-button { width: 33px; min-width: 33px }
+  .planner-body .filter-bar .segmented button { padding-inline: 6px }
+}
+/* Keep all three totals together so there's room for the chart on a phone. */
+@media (min-width:320px) and (max-width:1023px) {
+  .progress-overview { grid-template-columns: repeat(3,minmax(0,1fr)); margin-bottom: 20px }
+  .progress-overview .stat-card {
+    display: block;
+    border-top: 0;
+    text-align: center;
+    padding: 16px 6px;
+  }
+  .progress-overview .stat-card + .stat-card { border-left: 1px solid var(--separator) }
+  .progress-overview .stat-card strong { font-size: 26px }
+  .progress-overview .stat-card p { font-size: 13px; text-wrap: balance; line-height: 1.25 }
+}
+@media (pointer:coarse) {
+  .planner-body :is(.schedule-toolbar,.filter-bar) .segmented button { min-height: 40px }
+  .planner-body #day-agenda .agenda-row:not([data-occurrence]) .actions > button,
+  .planner-body .rail-row .actions > button { min-height: 44px }
+}
+
+
+/* Orion uses the same illustration, lettering and controls as the planner. */
+#ai-panel {
+  --sky: light-dark(#fffaf2, #201f24);
+  --dust: light-dark(#985e05, #ffe398);
+  --comet: light-dark(#f3b92d, #ffdc62);
+  --chat-paper: light-dark(#fffefa, #1a191e);
+  --chat-edge: light-dark(#3221101b, #fff2cb20);
+  background: radial-gradient(ellipse 105% 45% at 42% 0%,light-dark(#ffe0a651,#b2793927),transparent),var(--chat-paper);
+  color: var(--label);
+  isolation: isolate;
+  box-shadow: -1px 0 var(--chat-edge), -16px 0 60px #211b1008;
+}
+#ai-panel:has(.ai-empty) {
+  background:
+    radial-gradient(ellipse 84% 40% at 50% 34%,light-dark(#ffdf896b,#df812329),transparent),
+    radial-gradient(ellipse 85% 43% at 95% 18%,light-dark(#d2bef94a,#7152be2b),transparent),
+    var(--chat-paper);
+}
+.ai-panel-header { flex: none; gap: 8px; padding: 10px 14px 10px 22px; border-color: var(--chat-edge) }
+#ai-panel-title {
+  margin-inline-end: auto;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 21px;
+  font-weight: 720;
+  letter-spacing: -.045em;
+  white-space: nowrap;
+  line-height: 1.24;
+}
+#ai-panel-title::before, .ai-bubble-assistant:not(.ai-bubble-applied)::before {
+  content: "";
+  flex: none;
+  width: 25px;
+  height: 25px;
+  background: radial-gradient(circle at 36% 24%, #ffe88e, #ffc627 41%, #f29311 76%);
+}
+#ai-panel:not(:has(.ai-empty)) #ai-panel-title::before {
+  width: 46px;
+  height: 34px;
+  background: url("landing/art/planet.png") center / 46px no-repeat;
+  mask: none;
+}
+#ai-close-button { width: 44px; height: 44px; border-radius: 50%; color: var(--label-2) }
+#ai-close-button:enabled:hover { color: var(--label); background: var(--surface-2) }
+.ai-panel-header .orion:not(.is-live) { margin-left: auto }
+.ai-panel-header .orion-start { min-height: 44px; padding: 5px 12px 5px 5px; font-size: 13px }
+@media (max-width:430px) {
+  .ai-panel-header .orion-start { padding: 5px }
+}
+.ai-panel-header .orion-start-icon { width: 34px; height: 34px }
+.ai-thread { flex: 1; display: flex; min-height: 0; position: relative; isolation: isolate }
+#ai-messages {
+  /* Manual following owns the scroll position, including on rotation. */
+  overflow-anchor: none;
+  min-width: 0;
+  gap: 22px;
+  padding: 22px 20px 14px;
+  overflow-x: hidden;
+  scrollbar-width: thin;
+  scrollbar-color: var(--surface-3) transparent;
+  outline-offset: -3px;
+}
+#ai-messages > * { flex: none; min-width: 0 }
+#ai-messages .ai-empty {
+  width: min(100%,340px);
+  margin: auto;
+  padding: 0 0 22px;
+  text-align: center;
+}
+.ai-sky {
+  display: grid;
+  place-items: center;
+  position: relative;
+  isolation: isolate;
+  height: clamp(123px,20dvh,198px);
+  margin-bottom: 6px;
+  user-select: none;
+  -webkit-user-select: none;
+}
+.ai-sky canvas { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none }
+.ai-planet {
+  position: absolute;
+  width: min(57%,clamp(130px,20dvh,186px));
+  height: auto;
+  translate: var(--dx,0px) var(--dy,0px);
+  rotate: var(--roll,0deg);
+  filter: drop-shadow(0 12px 12px #c4801535);
+}
+
+
+
+.ai-empty h3 {
+  color: var(--label);
+  font-size: clamp(31px,5dvh,40px);
+  line-height: 1.12;
+  font-weight: 720;
+  letter-spacing: -.058em;
+  margin: 0 0 12px;
+  text-wrap: balance;
+}
+
+.ai-empty p { margin: 0 auto; max-width: 26ch; text-wrap: balance; font-size: 14.5px; color: var(--label-2); line-height: 1.45 }
+.ai-prompts { display: grid; gap: 10px; margin-top: clamp(20px,3.7dvh,34px) }
+.ai-prompts button {
+  --art: url("landing/art/clock.png");
+  --tint: light-dark(#dcf7ee,#25413d);
+  display: grid;
+  grid-template-columns: auto minmax(0,1fr) auto;
+  align-items: center;
+  gap: 13px;
+  min-height: 58px;
+  padding: 9px 17px 9px 12px;
+  text-align: left;
+  background: linear-gradient(100deg, color-mix(in srgb,var(--tint) 69%,var(--surface)),var(--surface) 86%);
+  border: 1px solid var(--chat-edge);
+  box-shadow: var(--panel-shadow);
+  font-size: 15px;
+  font-weight: 600;
+  line-height: 1.3;
+  border-radius: 19px;
+  color: var(--label);
+}
+.ai-prompts button:nth-child(2) { --art: url("landing/art/diary.png"); --tint: light-dark(#ffede2,#51322d) }
+.ai-prompts button:nth-child(3) { --art: url("landing/art/target.png"); --tint: light-dark(#f0e8ff,#3b3054) }
+.ai-prompts button::before {
+  content: "";
+  width: 38px;
+  height: 38px;
+  background: var(--art) center / contain no-repeat;
+  filter: drop-shadow(0 4px 3px #2416431f);
+}
+.ai-prompts button::after {
+  content: "";
+  width: 11px;
+  height: 11px;
+  background: var(--label-2);
+  clip-path: polygon(0 0,100% 0,100% 100%,85% 100%,85% 26%,11% 100%,0 89%,74% 15%,0 15%);
+}
+.ai-prompts button:enabled:is(:hover,:focus-visible) { border-color: color-mix(in srgb,var(--tint) 80%,var(--label)); background: var(--tint) }
+#ai-panel:has(#ai-input:not(:placeholder-shown)) :is(.ai-prompts, .ai-empty p) { display: none }
+#ai-panel:has(.orion.is-live) .ai-sky { display: none }
+#ai-panel:has(.orion.is-live) .ai-empty { padding-top: 12px }
+#ai-latest {
+  flex: none;
+  border: 1px solid var(--chat-edge);
+  border-radius: 30px;
+  padding: 6px 15px 6px 10px;
+  background: var(--accent-soft);
+  color: var(--label);
+  font-size: 14px;
+  font-weight: 620;
+  min-height: 44px;
+}
+#ai-latest:hover { background: var(--surface-3) }
+#ai-latest svg { width: 17px }
+.ai-panel-header:has(.orion:not(.is-live)) #ai-latest { padding: 0; width: 44px }
+.ai-panel-header:has(.orion:not(.is-live)) #ai-latest span { display: none }
+.ai-panel-header #ai-latest:not([hidden]) ~ .orion:not(.is-live) { margin-left: 0 }
+
+/* The transcript stays anchored as the answer streams into the same node. */
+.ai-bubble { font-size: 15px; overflow-wrap: anywhere; line-height: 1.56 }
+.ai-bubble-user {
+  padding: 11px 16px;
+  border-radius: 21px 21px 5px 21px;
+  background: linear-gradient(105deg,#ffe391,#ffd35d);
+  color: #2b2212;
+  font-weight: 540;
+  white-space: pre-wrap;
+}
+.ai-bubble-assistant:not(.ai-bubble-applied) { position: relative; padding-left: 30px }
+.ai-bubble-assistant:not(.ai-bubble-applied)::before {
+  position: absolute;
+  left: 0;
+  top: 1px;
+  width: 21px;
+  height: 22px;
+}
+.ai-bubble-assistant:empty { display: none }
+.ai-bubble-assistant strong { font-weight: 700 }
+.ai-bubble-assistant li::marker { color: var(--link) }
+.ai-bubble-assistant li { padding-left: 2px; margin: 5px 0 }
+.ai-bubble-applied {
+  width: 100%;
+  padding: 13px 15px 9px;
+  border-radius: 18px;
+  background: linear-gradient(110deg,light-dark(#edf9f3,#20362f),var(--surface));
+  border: 1px solid color-mix(in srgb,var(--good) 26%,transparent);
+}
+.ai-bubble-applied .ai-result-label {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  color: var(--good);
+  font-size: 13px;
+  line-height: 19px;
+  margin-bottom: 4px;
+}
+.ai-result-label::before {
+  content: "";
+  width: 17px;
+  height: 17px;
+  border-radius: 50%;
+  background: var(--good);
+  mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 20 20'%3E%3Ccircle fill='none' stroke='black' stroke-width='2' r='9' cx='10' cy='10'/%3E%3Cpath d='M6 10l3 3 5-6' stroke='black' stroke-width='2' fill='none' stroke-linejoin='round' stroke-linecap='round'/%3E%3C/svg%3E") center / contain no-repeat;
+}
+.ai-result-text { display: block; font-weight: 590; line-height: 1.35; margin-bottom: 4px }
+.ai-result-actions { display: flex; align-items: center; justify-content: space-between; gap: 10px }
+.ai-result-actions p { margin: 0; font-size: 13px }
+.ai-bubble-applied .ai-undo-button {
+  min-height: 38px;
+  margin: 0;
+  padding: 4px 10px;
+  flex: none;
+  color: var(--label);
+  font-weight: 650;
+  background: transparent;
+  border-radius: 18px;
+}
+.ai-bubble-applied .ai-undo-button:hover { background: var(--surface-2) }
+#ai-form {
+  flex: none;
+  gap: 6px;
+  margin: 12px 16px max(16px,env(safe-area-inset-bottom));
+  border-radius: 28px;
+  padding: 6px;
+  background: var(--surface);
+  border: 1px solid light-dark(#998f80,#827e78);
+  box-shadow: 0 5px 20px -7px #2617071c;
+}
+#ai-form:focus-within {
+  border-color: var(--link);
+  box-shadow: 0 0 0 3px light-dark(#ffce444f,#ffd45831), 0 7px 20px -11px #9e6a125c;
+}
+#ai-input {
+  min-width: 0;
+  min-height: 44px;
+  max-height: min(120px,28dvh);
+  line-height: 22px;
+  padding: 11px 6px 11px 12px;
+  background: transparent;
+  border: 0;
+  border-radius: 0;
+  outline: none;
+}
+#ai-input::placeholder { color: var(--label-2) }
+#ai-send-button {
+  flex: none;
+  width: 44px;
+  height: 44px;
+  padding: 0;
+  background: var(--accent-fill);
+  color: var(--on-accent);
+}
+#ai-send-button .icon { width: 22px; height: 22px; stroke-width: 2.25 }
+#ai-send-button:enabled:hover { background: var(--accent-press) }
+#ai-status {
+  display: flex;
+  gap: 9px;
+  align-items: center;
+  padding: 4px 24px;
+  color: var(--label-2);
+  font-size: 14px;
+  font-weight: 600;
+}
+#ai-status:empty { display: none }
+#ai-status::before {
+  content: "";
+  background: var(--comet);
+  width: 18px;
+  height: 18px;
+}
+@keyframes chat-arrive { from { opacity: 0; transform: translateY(10px) scale(.97) } }
+@keyframes orbit-rise { from { opacity: 0; transform: translateY(16px) rotate(-18deg) scale(.72) } 65% { transform: translateY(-3px) rotate(4deg) scale(1.04) } }
+@media (prefers-reduced-motion:no-preference) {
+  html:not(.reduce-motion) .ai-planet { animation: orbit-rise .72s var(--move) backwards }
+
+
+
+  html:not(.reduce-motion) .ai-prompts button {
+    transition: border-color .22s, transform .22s var(--move);
+    animation: chat-arrive .35s var(--move) backwards;
+  }
+  html:not(.reduce-motion) .ai-prompts button:nth-child(2) { animation-delay: 45ms }
+  html:not(.reduce-motion) .ai-prompts button:nth-child(3) { animation-delay: 90ms }
+  html:not(.reduce-motion) .ai-prompts button::before,
+  html:not(.reduce-motion) .ai-prompts button::after,
+  html:not(.reduce-motion) #ai-send-button svg { transition: transform .32s var(--move) }
+  html:not(.reduce-motion) .ai-prompts button:is(:hover,:focus-visible)::before { transform: rotate(-10deg) scale(1.14) }
+  html:not(.reduce-motion) .ai-prompts button:is(:hover,:focus-visible)::after { transform: translate(2px,-2px) }
+  html:not(.reduce-motion) #ai-send-button:enabled:hover svg { transform: translateY(-3px) }
+  html:not(.reduce-motion) #ai-latest { animation: chat-arrive .16s var(--move) }
+}
+@media (max-width:380px) {
+  .ai-panel-header { padding-inline: 14px 9px }
+  #ai-messages { padding-inline: 14px }
+  .ai-prompts button { gap: 9px; padding-inline: 9px 12px; font-size: 14px }
+  .ai-prompts button::before { width: 34px; height: 34px }
+}
+@media (pointer:coarse) {
+  .ai-bubble-applied .ai-undo-button, #ai-latest { min-height: 44px }
+}
+@media (max-height:680px) {
+  .ai-sky { height: 99px }
+  .ai-planet { width: 120px }
+  .ai-empty h3 { font-size: 30px }
+  .ai-prompts { margin-top: 16px; gap: 7px }
+  .ai-prompts button { padding-block: 5px; min-height: 48px }
+  #ai-messages { padding-block: 12px }
+  #ai-messages .ai-empty { padding-bottom: 4px }
+  #ai-form { margin-block: 6px max(9px,env(safe-area-inset-bottom)) }
+}
+@media (max-height:520px) {
+  .ai-sky, .ai-empty p { display: none }
+  .ai-panel-header { padding-block: 4px; min-height: 50px }
+  .ai-empty h3 { font-size: 25px; margin-bottom: 6px }
+  .ai-prompts { margin-top: 9px }
+}
+@media (forced-colors:active) {
+  #ai-input:focus-visible { outline: 2px solid Highlight; outline-offset: -2px }
+  .ai-bubble-user, #ai-form { border: 1px solid CanvasText }
+}
+
+/* Keep the call controls on a row of their own. The mobile app's general
+   toolbar rule otherwise gives the voice strip the full width beside a heading. */
+:is(dialog header,.ai-panel-header):has(> .orion.is-docked) { flex-wrap: wrap; align-items: center; gap: 8px }
+dialog header:has(> .orion.is-docked) h2 { flex: 1; min-width: 0 }
+.orion.is-live.is-docked {
+  --focus: #ffdc68;
+  --label: #fffaf3;
+  --surface-3: #ffffff20;
+  flex: 0 0 100%;
+  width: 100%;
+  max-width: 100%;
+  min-width: 0;
+  margin: 0;
+  order: 2;
+  border-radius: 23px;
+  background: radial-gradient(ellipse 60% 185% at 0 5%,#79531f80,transparent),#27252c;
+  box-shadow: inset 0 0 0 1px #ffd87833,0 6px 16px -8px #21180e33;
+}
+.orion.is-live.is-docked .orion-strip { gap: 5px; padding: 4px 5px 4px 9px; justify-content: flex-start; background: transparent }
+.orion.is-docked .orion-controls { margin-inline-start: auto; flex: none }
+.orion.is-docked .orion-controls button { width: 44px; min-width: 44px; min-height: 44px }
+.orion.is-docked .orion-controls button[aria-pressed=true] { color: #ffb9b5; background: #923e4166 }
+.orion.is-docked .orion-controls button:focus-visible { outline-offset: -2px }
+.orion.is-docked .orion-controls .orion-end { color: white; background: #c6353f }
+.orion.is-docked .orion-controls .orion-end:hover { background: #ae2634 }
+.orion.is-docked .orion-wave { filter: drop-shadow(0 0 6px #ffb319a8) }
+.orion.is-docked .orion-state {
+  position: static;
+  width: auto;
+  height: auto;
+  min-width: 0;
+  margin: 0;
+  clip: auto;
+  text-overflow: ellipsis;
+  font-size: 13px;
+  font-weight: 600;
+}
+.orion.is-docked .orion-caption.is-shown {
+  display: block;
+  position: static;
+  max-width: 100%;
+  width: auto;
+  padding: 9px 14px 11px;
+  font-size: 14px;
+  max-height: 5.8em;
+  line-height: 1.4;
+  overflow: auto;
+  background: transparent;
+  border-radius: 0 0 23px 23px;
+  border-top: 1px solid #ffffff24;
+  scrollbar-width: thin;
+  outline-offset: -3px;
+  overscroll-behavior: contain;
+  box-shadow: none;
+  pointer-events: auto;
+}
+#ai-review-dialog > header .orion.is-docked { margin-top: 10px }
+/* A long form can scroll underneath, but mute and hang-up stay in reach. */
+:is(#editor-dialog,#detail-dialog):has(.orion.is-docked) {
+  scroll-padding-top: min(205px,46dvh);
+}
+:is(#editor-dialog,#detail-dialog) .dialog-header:has(.orion.is-docked) {
+  position: sticky;
+  top: 0;
+  z-index: 3;
+  background: var(--surface);
+  box-shadow: 0 -24px var(--surface),0 10px var(--surface);
+}
+.orion.is-live .orion-end { color: light-dark(#b63835,#ff9c96) }
+@media (max-height:480px) {
+  .orion.is-docked .orion-caption.is-shown { max-height: 2.1em; padding-block: 4px; border-radius: 0 0 14px 14px }
+}
+
+
+/* On narrow screens make room for the full call controls. The rank is still
+   available from Progress and returns to the toolbar when the call ends. */
+@media (max-width:460px) {
+  html.orion-floating:has(.orion-roam) .topbar .rank-chip { display: none }
+  .orion.is-live.orion-roam:not(.is-docked) .orion-controls button {
+    width: 44px;
+    min-width: 44px;
+    min-height: 44px;
+  }
+}
+@media (max-width:375px) {
+  html.orion-floating:has(.orion-roam) .toolbar-title { display: none }
+}
+.orion-controls .orion-end:hover { background: light-dark(#ffe1dc,#522e2d) }
+.orion-controls .orion-end svg { width: 20px; height: 20px }
+
+
+/* The same objects as the welcome page, with a different scene per view.
+   Art lives in the reserved end of the heading, outside the controls. */
+ .tier-card {
+  --ink: light-dark(#f6a916,#ffd044);
+}
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+ #quick-task svg { transition: rotate .38s var(--move) }
+ #quick-task:enabled:hover svg { rotate: 90deg }
+#settings-view .settings-detail { margin-top: 0 }
+@media (min-width:1024px) {
+  #settings-view .settings-card { border-radius: var(--r-lg); background: var(--surface); padding: 22px 24px; box-shadow: 0 0 0 1px var(--panel-line),var(--panel-shadow) }
+  #settings-view .settings-detail :is(.group-title,h2) { font-size: 25px; letter-spacing: -.04em; margin-bottom: 14px }
+  #settings-view .settings-card > :last-child, #settings-view .settings-card > section { margin-bottom: 0 }
+  #settings-view .settings-card .group-body { padding-inline: 0 }
+}
+
+
+
+@media (pointer:coarse) {
+   .date-controls button { min-height: 44px }
+}
+
+/* Small reactions stay on the illustrations, not the controls or the text. */
+.planner-body .tier-card {
+  background:
+    linear-gradient(110deg,var(--start) 15%,var(--end));
+}
+.tier-card.tier-building { --ink: light-dark(#1bba90,#78dfba) }
+.tier-card.tier-restart { --ink: light-dark(#976ef0,#caaaff) }
+.tier-card .tier-title { margin-bottom: .32em }
+
+
+#goals-list .goal-row {
+  background:
+    var(--surface);
+}
+#settings-view .settings-link-icon, .main-nav [data-icon] svg, .goal-row .goal-dot {
+  transition: rotate .36s var(--move), scale .36s var(--move), translate .36s var(--move);
+}
+@media (hover:hover) and (pointer:fine) and (prefers-reduced-motion:no-preference) {
+
+
+  html:not(.reduce-motion) .settings-link:hover .settings-link-icon,
+  html:not(.reduce-motion) .goal-row:enabled:hover .goal-dot { rotate: -8deg; scale: 1.08 }
+  html:not(.reduce-motion) .main-nav button:hover [data-icon] svg { translate: 0 -1px; scale: 1.1; rotate: -6deg }
+  html:not(.reduce-motion) .main-nav button:hover [data-icon=sun] svg { rotate: 45deg }
+}
+@keyframes check-rays {
+  from { scale: .5; opacity: .9 }
+  to { scale: 1.42; opacity: 0 }
+}
+@keyframes bars-grow { from { transform: scaleY(0) } }
+@media (prefers-reduced-motion:no-preference) {
+
+
+
+  html:not(.reduce-motion) .check-success::after {
+    content: "";
+    position: absolute;
+    inset: -6px;
+    pointer-events: none;
+    border-radius: 50%;
+    background: repeating-conic-gradient(from 4deg, var(--good) 0 9deg, transparent 9deg 45deg);
+    mask: radial-gradient(circle, transparent 47%,#000 49%);
+    animation: check-rays .24s ease-out both;
+  }
+  html:not(.reduce-motion) .chart-bar:not([data-count="0"]) {
+    transform-origin: center bottom;
+    animation: bars-grow .52s var(--move) backwards;
+  }
+}
+
+
+/* Chart values are available without needing to aim at a thin bar. */
+#progress-list .chart { box-shadow: 0 0 0 1px var(--panel-line), var(--panel-shadow); padding: 18px 20px 16px }
+.chart .chart-head { gap: 6px 12px; margin-bottom: 14px }
+.chart .chart-head .group-title { color: var(--label); font-size: 17px; flex: none; letter-spacing: -.033em }
+.chart .chart-max { color: var(--label-2); font-size: 13px; font-weight: 550; line-height: 1.3; text-align: right }
+.chart .chart-bars { position: relative; isolation: isolate }
+.chart .chart-col { align-items: center }
+.chart .chart-bar {
+  width: min(100%,60px);
+  border-radius: 8px 8px 2px 2px;
+  background: linear-gradient(180deg,light-dark(#ffc933,#ffe082),light-dark(#f4b619,#ffc634));
+  box-shadow: inset 0 0 0 1px light-dark(#9c600033,#ffeab033);
+  transition: background-color .22s, box-shadow .22s;
+}
+.chart .chart-bar[data-count="0"] { background: var(--surface-3); box-shadow: none }
+.chart-col:is(:hover,:focus-within) .chart-bar { background: var(--bar) }
+.chart-col:is(:hover,:focus-within) .chart-tick { font-weight: 700; color: var(--label) }
+.chart .chart-empty-note {
+  display: grid;
+  place-items: center;
+  gap: 9px;
+  position: absolute;
+  inset: 0 0 20px;
+  margin: auto;
+  padding: 7px 14px;
+  border-radius: 24px;
+  background: var(--surface);
+  width: fit-content;
+  height: fit-content;
+  color: var(--label-2);
+  font-size: 14px;
+  text-align: center;
+  text-wrap: balance;
+  pointer-events: none;
+}
+.chart-empty-note::before {
+  content: "";
+  width: 48px;
+  height: 48px;
+  background: url("landing/art/check.png") center / contain no-repeat;
+  filter: drop-shadow(0 4px 5px #254e3721);
+}
+#progress-list .chart-table summary { width: fit-content; padding: 9px 0; }
+@media (max-width:680px) {
+  #progress-list .chart { padding: 16px 14px 8px }
+  .chart .chart-head { display: block; margin-bottom: 12px }
+  .chart .chart-max { display: block; text-align: left; margin-top: 2px }
+  .chart .chart-bars { gap: 4px }
+  .chart .chart-bars.dense { gap: 2px }
+  .chart .chart-tick { font-size: 11px }
+  .chart .chart-empty-note { font-size: 13px }
+}
+@media (max-width:415px) {
+  .chart .chart-bars:not(.dense):has(.chart-col:nth-of-type(12)) .chart-col:nth-of-type(even) .chart-tick { visibility: hidden }
+}
+
+/* The review popup's key uses the same colors as the days it explains. */
+.ai-legend-swatch:is(.kind-changing,.kind-ghost,.kind-skipped,.kind-paused) { background: transparent; box-shadow: inset 0 0 0 1px var(--control-border) }
+.ai-legend-swatch:is(.kind-moved,.kind-target-new) { background: var(--accent-fill) }
+.ai-legend-swatch:is(.kind-new,.kind-returning) { background: var(--accent-soft) }
+.ai-legend-swatch.kind-target { background: var(--warn-soft) }
+.ai-legend-swatch.kind-done { background: var(--good) }
+/* Where chat covers the planner, short notices sit above the composer. */
+@media (max-width:1279px) {
+  body.ai-open #page-status { bottom: calc(96px + var(--keyboard,0px) + env(safe-area-inset-bottom)) }
+}
+
+/* ---------- One picture per fact. The flower is today, the path is a goal, the planet is Orion. ---------- */
+.planner-body .page-heading:has(> .sr-only:only-child) { margin: 0 }
+.filter-bar #new-goal { margin-left: 4px; flex: none }
+
+/* Today: the date, what is left and the flower. The week row right below does the rest. */
+.planner-body .tier-card {
+  display: grid;
+  grid-template-columns: minmax(0,1fr) auto;
+  align-items: start;
+  column-gap: clamp(14px,2.4vw,32px);
+  margin-bottom: 18px;
+  padding: 18px 22px;
+  border-radius: var(--r-lg);
+  background: light-dark(var(--accent-fill),var(--surface));
+  color: var(--label);
+  box-shadow: none;
+  --tier-line: light-dark(#221e1326,#ffffff1c);
+}
+.tier-card > * { grid-column: 1; min-width: 0 }
+.tier-card > .tier-flower { grid-column: 2; grid-row: 1 / span 8; align-self: start; margin: -4px 0 }
+.tier-steady > .tier-flower { align-self: center }
+.tier-card .tier-date { margin: 0 0 4px; font-size: 14px; font-weight: 620; color: inherit; opacity: .82 }
+.tier-card .tier-title { max-width: none; margin: 0; font-size: clamp(27px,3cqw + 12px,42px); font-weight: 800; letter-spacing: -.05em; line-height: 1.05 }
+.tier-card .tier-copy { max-width: 60ch; margin-top: 8px; font-size: 16px; font-weight: 520; color: inherit }
+.tier-card .tier-next-copy { color: inherit; font-size: 14px }
+.tier-card .tier-chart { max-width: 360px; height: 74px; gap: 6px; margin-top: 12px }
+.tier-card .tier-bar { background: light-dark(#221e13,var(--accent-fill)); border-radius: 4px 4px 1px 1px }
+.tier-card .tier-bar.is-empty { background: var(--tier-line) }
+.tier-card .tier-col-day { color: inherit; opacity: .8 }
+.tier-card .tier-next { max-width: 440px; margin-top: 12px }
+.tier-card .progress-track { background: var(--tier-line) }
+.tier-card .progress-fill { background: light-dark(#221e13,var(--accent-fill)) }
+.tier-card button.tier-primary { border-radius: 13px; background: light-dark(var(--flowly-ink),var(--accent-fill)); color: light-dark(#fff,var(--flowly-ink)) }
+.tier-card .tier-alt button, .tier-card button.tier-link { color: inherit; text-decoration: underline; text-decoration-color: var(--tier-line); text-underline-offset: 4px }
+.tier-card :is(.tier-alt button,button.tier-link):hover { background: var(--tier-line) }
+.tier-card .tier-foot { grid-column: 1 / -1; border-color: var(--tier-line) }
+@media (max-width:680px) {
+  .planner-body .tier-card { padding: 15px 16px }
+  .tier-card > .tier-flower { zoom: .7 }
+  .tier-card .tier-copy { font-size: 15px }
+}
+
+/* The card already names the day, so the plaque only shows on other days. */
+#planning-view[data-look] .schedule-title {
+  position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap;
+}
+#planning-view[data-look] .schedule-header { margin: 0 }
+#planning-view[data-look] #day-summary { display: none }
+.schedule-panel { position: relative }
+.schedule-toolbar .date-controls { margin-left: auto; background: transparent; box-shadow: none; padding: 0 }
+.schedule-toolbar #day-summary { margin-left: auto }
+.schedule-toolbar #day-summary + .date-controls { margin-left: 6px }
+#planning-view[data-look] #day-summary + .date-controls { margin-left: auto }
+#planning-view[data-look="restart"][data-plan="closed"] .schedule-toolbar { display: flex }
+#planning-view[data-look="restart"][data-plan="closed"] .schedule-toolbar .segmented { display: none }
+.planner-body .schedule-header h1:not(.is-numeral) { font-size: clamp(26px,2.5vw,34px); font-weight: 800; letter-spacing: -.05em }
+.date-numeral { background: linear-gradient(#f2674a 14px,var(--surface) 14px); box-shadow: 0 0 0 1px var(--panel-line) }
+.date-weekday-name { font-weight: 800 }
+
+/* How each day went sits under its date. */
+.week-strip button { min-height: 58px }
+.week-strip button[data-went]::after {
+  content: "";
+  position: absolute;
+  left: 22%; right: 22%; bottom: 4px;
+  height: 3px;
+  border-radius: 3px;
+  background: var(--good);
+}
+.week-strip button { position: relative }
+.week-strip button[data-went=showed]::after { opacity: .5 }
+.week-strip button[data-went=missed]::after { background: none; border-bottom: 2px dotted var(--label-3) }
+.week-strip button.is-selected[data-went]::after { background: #221e13 }
+.week-strip button[data-went] .date-dot { visibility: hidden }
+
+/* Goals: full rows. The path carries the colour. */
+#goals-list .goal-list { grid-template-columns: minmax(0,1fr); gap: 12px }
+#goals-list .goal-row {
+  display: grid;
+  grid-template-columns: minmax(180px,280px) minmax(0,1fr);
+  align-items: center;
+  gap: 14px 34px;
+  min-height: 124px;
+  padding: 20px 60px 20px 22px;
+  background: var(--surface);
+  border-radius: var(--r-lg);
+}
+.goal-row-title { flex-direction: row; align-items: baseline; gap: 10px; font-weight: 740 }
+.goal-row-title .goal-dot { width: 11px; height: 11px; border-radius: 50%; background: var(--goal-color); flex: none; display: block }
+.goal-row-title .goal-dot::before { content: none }
+.goal-row-trail { gap: 20px }
+.goal-row-trail > :first-child:not(.goal-row-figure) { flex: 1; min-width: 0 }
+.goal-row-trail .dot-strip { gap: 7px; flex-wrap: wrap }
+.goal-row-trail .dot { width: 17px; height: 17px; border-radius: 50% }
+.goal-row-figure { white-space: nowrap; font-variant-numeric: tabular-nums }
+@media (max-width:860px) {
+  #goals-list .goal-row { grid-template-columns: minmax(0,1fr); padding: 17px 18px 18px }
+  .goal-row-copy { padding-right: 34px }
+}
+@media (hover:hover) and (pointer:fine) {
+  #goals-list .goal-row:enabled:hover { transform: none; box-shadow: 0 0 0 1px var(--goal-color); border-color: var(--goal-color) }
+}
+
+/* Progress: one rank trail, seven days, then the numbers. */
+.planner-body .rank-card { background: var(--surface); border: 0; box-shadow: 0 0 0 1px var(--panel-line); border-radius: var(--r-lg) }
+.rank-card .rank-name { font-weight: 800 }
+.rank-how { margin-top: 10px }
+.rank-how summary { width: fit-content; cursor: pointer; padding: 6px 0; font-size: 14px; font-weight: 600; color: var(--label-2) }
+.rank-how p { margin: 2px 0 0 }
+.flower-week { margin: 24px 0 }
+.flower-days { display: grid; grid-template-columns: repeat(7,minmax(0,1fr)); gap: 6px }
+.planner-body .flower-day {
+  display: flex; flex-direction: column; align-items: center; gap: 3px;
+  min-width: 0; padding: 10px 2px 9px; border-radius: 12px; background: transparent;
+}
+.planner-body .flower-day:hover { background: var(--surface) }
+.flower-day.is-today { background: var(--surface); box-shadow: 0 0 0 1px var(--panel-line) }
+.flower-free { display: grid; place-items: center; width: 56px; height: 56px }
+.flower-free::before { content: ""; width: 8px; height: 8px; border-radius: 50%; background: var(--surface-3) }
+.flower-name { font-size: 13px; font-weight: 650; color: var(--label) }
+.flower-count { font-size: 12px; color: var(--label-2); font-variant-numeric: tabular-nums; white-space: nowrap }
+@media (max-width:520px) { .flower-days { gap: 0 } .flower-day > :first-child { zoom: .72 } }
+.progress-overview .stat-card strong { font-weight: 800 }
+.chart .chart-bar { background: var(--accent-fill); box-shadow: none; border-radius: 5px 5px 1px 1px }
+.chart .chart-empty-note::before { content: none }
+
+/* Settings icons are icons, not candy. */
+#settings-view .settings-link .settings-link-icon { background: transparent; color: var(--label); width: 24px; height: 24px }
+
+/* Orion is the planet wherever it speaks. */
+#ai-panel .ai-bubble-assistant:not(.ai-bubble-applied)::before, #ai-panel-title::before {
+  width: 30px; height: 25px;
+  mask: none;
+  background: url("landing/art/planet.png") center / 34px no-repeat;
+}
+#ai-status::before { mask: none; width: 26px; height: 22px; background: url("landing/art/planet.png") center / 28px no-repeat }
+.ai-empty h3 { font-weight: 800 }
+@keyframes planet-think { 50% { rotate: 14deg; translate: 0 -2px } }
+@media (prefers-reduced-motion:no-preference) {
+  html:not(.reduce-motion) #ai-status::before { animation: planet-think 1.1s ease-in-out infinite }
+}
+
+/* A hard day was still kept, so it is green on every page. Red is only for a slip. */
+.planner-body { --dot-hard: color-mix(in srgb,var(--dot-clean) 45%,var(--surface)) }
+
+/* One goal, one colour, in the side list too. */
+.rail-row:has(.goal-c0) { --card-accent: var(--g0) }
+.rail-row:has(.goal-c1) { --card-accent: var(--g1) }
+.rail-row:has(.goal-c2) { --card-accent: var(--g2) }
+.rail-row:has(.goal-c3) { --card-accent: var(--g3) }
+.rail-row:has(.goal-c4) { --card-accent: var(--g4) }
+.rail-row:has(.goal-c5) { --card-accent: var(--g5) }
+.rail-row:has(.goal-c6) { --card-accent: var(--g6) }
+.rail-progress .progress-fill { background: var(--card-accent,var(--g7)) }
+/* "Today" is only a button when you are somewhere else. */
+#jump-today[hidden] { display: none }
+@media (max-width:680px) {
+  .schedule-toolbar { gap: 8px 6px }
+  .planner-body .schedule-toolbar .segmented button { padding-inline: 9px; font-size: 12.5px }
+  .schedule-toolbar .date-controls { gap: 0 }
+  .schedule-toolbar .date-controls .icon-button { width: 34px; min-width: 34px }
+}
+.goal-card .goal-dot { border-radius: 50% }
+.goal-card .pp-path { margin: 6px 0 14px }
+.goal-card .pp-name { -webkit-line-clamp: 3; line-clamp: 3 }
+.tier-card .tier-chart { height: 62px }
+@media (max-width:680px) {
+  .planner-body .filter-bar { gap: 10px }
+  .filter-bar #goal-count { width: auto; margin: 0 auto 0 4px }
+}
+/* Calendar cells: short times, whole names where they fit, answered check-ins as dots. */
+#calendar-grid .checkin-dot { display: flex; gap: 4px; margin-top: auto; padding: 0 }
+#calendar-grid .checkin-dot .dot { width: 9px; height: 9px; border-radius: 50% }
+#calendar-grid .checkin-dot .dot.open { box-shadow: inset 0 0 0 1.5px var(--label-3); background: transparent }
+@media (min-width:860px) {
+  .calendar.week .calendar-event { align-items: flex-start }
+  .calendar.week .calendar-event .goal-dot { margin-top: 5px; flex: none }
+  .calendar.week .event-text { white-space: normal; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; overflow: hidden; line-height: 1.3 }
+  .calendar.week .day-events { gap: 5px }
+}
+#goals-list .goal-row-title .goal-dot { position: static; translate: none; margin: 0 }
+/* On a narrow row only the stop you are at keeps its name; the picture says "2 of 4" by itself. */
+@media (max-width:860px) {
+  .goal-row .pp-stop:not(.is-current) .pp-label { display: none }
+  .goal-row .pp-stop.is-current .pp-label { max-width: 190px }
+  .goal-row .goal-row-trail:has(.pp-path) .goal-row-figure { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%) }
+  .goal-row-trail { position: relative }
+}
+@media (max-width:860px) { #goals-list .goal-row { min-height: 0 } .goal-row .pp-track { height: 80px } }
+.pp-all > summary { text-decoration: underline; text-decoration-color: var(--separator); text-underline-offset: 4px }
+.pp-track .pp-stop:only-child .pp-label { transform: translateX(-15px); align-items: flex-start; text-align: left; width: max-content; max-width: 220px }
+.goal-row .pp-track { height: 84px }
+#goals-list .goal-row { min-height: 0 }
+/* Disclosures share one small chevron instead of the browser's triangle. */
+.planner-body :is(.nested-section,.rank-how,.chart-table,.pp-all) > summary { display: flex; align-items: center; gap: 8px; min-height: 44px; list-style: none; text-decoration: none }
+.planner-body :is(.nested-section,.rank-how,.chart-table,.pp-all) > summary::-webkit-details-marker { display: none }
+.planner-body :is(.nested-section,.rank-how,.chart-table,.pp-all) > summary::after {
+  content: ""; width: 7px; height: 7px; margin: -3px 4px 0 2px; flex: none;
+  border: solid currentColor; border-width: 0 2px 2px 0; rotate: 45deg; opacity: .7; transition: rotate .2s var(--move);
+}
+.planner-body :is(.nested-section,.rank-how,.chart-table,.pp-all)[open] > summary::after { rotate: 225deg; margin-top: 4px }
+.planner-body .nested-section > summary::after { margin-left: auto }
+@media (max-width:680px) {
+  #day-agenda .row-meta { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; white-space: normal }
+}
+/* A day without a check-in is a quiet grey ring everywhere. Only a slip is warm. */
+.planner-body { --dot-missed: light-dark(#a9aeb4,#6d7177) }
+/* Two weeks of check-ins always stay on one line. */
+.goal-row-trail .dot-strip { flex-wrap: nowrap; gap: clamp(3px,.6vw,7px) }
+.goal-row-trail .dot-strip .dot { flex: 0 1 17px; width: 17px; height: auto; aspect-ratio: 1 }
+/* Calendar lists the chosen day's check-ins itself, so the panel below does not repeat them. */
+@media (max-width:1279px) {
+  #planning-view:has(.calendar) .focus-panel > :is(.group-title:not(.rail-header *),#focus-checkins) { display: none }
+  #planning-view:has(.calendar) .focus-panel { grid-template-columns: minmax(0,1fr) }
+  #planning-view:has(.calendar) .focus-panel > :is(.rail-header,#focus-goals) { grid-column: 1; grid-row: auto }
+}

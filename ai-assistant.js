@@ -1,7 +1,7 @@
 (function () {
   'use strict';
-  const { createClient } = supabase;
-  const aiClient = createClient(SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY);
+  // app.js owns the session, including guest upgrades and token refresh.
+  const aiClient = client;
 
   let panelOpen = false;
   let sending = false;
@@ -75,7 +75,7 @@
     returning: 'Comes back', new: 'New task', skipped: 'Skipped', target: 'Target date', 'target-new': 'New target date', done: 'Marked done', plain: '',
   };
   const IMPORTANT_KINDS = new Set(['moved', 'changing', 'target-new', 'target', 'ghost', 'skipped', 'done']);
-  const CHECKIN_NAMES = { clean: 'Clean day', difficult_day: 'Difficult day', relapse: 'Lapse', missed: 'Missed' };
+  const CHECKIN_NAMES = { clean: 'Clean day', difficult_day: 'Hard day', relapse: 'Slipped', missed: 'Missed' };
 
   function el(tag, className, text) {
     const node = document.createElement(tag);
@@ -393,7 +393,13 @@
   // One line per moved or skipped day, e.g. "Read chapter 4: Tue 17 → Thu 19".
   function changeLines(p) {
     const day = (d) => (d ? new Date(d + 'T00:00:00Z').toLocaleDateString('en-US', { weekday: 'short', day: 'numeric', timeZone: 'UTC' }) : '');
-    if (p.action === 'move_occurrence') return [`${p.target.task_title}: ${day(p.before.scheduled_date)} → ${day(p.after.scheduled_date)}`];
+    if (p.action === 'move_occurrence') {
+      const time = (t) => (t ? shortTime(t) : 'any time');
+      const { before, after } = p, timeMoved = (before.scheduled_time || '').slice(0, 5) !== (after.scheduled_time || '').slice(0, 5);
+      // A new time on the same day: show the times, not the same date twice.
+      if (before.scheduled_date === after.scheduled_date) return [`${p.target.task_title}: ${day(before.scheduled_date)}, ${time(before.scheduled_time)} → ${time(after.scheduled_time)}`];
+      return [`${p.target.task_title}: ${day(before.scheduled_date)} → ${day(after.scheduled_date)}${timeMoved && after.scheduled_time ? ` at ${shortTime(after.scheduled_time)}` : ''}`];
+    }
     if (AiCore.isBulk(p)) return (p.after.items || []).map((i) => `${i.task_title}: ${bulkWhere(i, day)}`);
     return [];
   }
@@ -603,11 +609,13 @@
   function addAppliedMessage(proposal, entry, warning, summary) {
     const draft = AiCore.isDraft(proposal);
     const deleted = AiCore.isDelete(proposal);
-    const bubble = addPlainMessage('assistant', `${draft ? 'Created' : deleted ? 'Deleted' : 'Applied'}: ${summary}`);
+    const bubble = addPlainMessage('assistant', '');
     bubble.classList.add('ai-bubble-applied');
+    const label = draft ? 'Created' : deleted ? 'Deleted' : 'Applied';
+    bubble.append(el('strong', 'ai-result-label', label), el('span', 'ai-result-text', summary));
     if (warning) bubble.append(el('p', 'muted small', warning));
     if (!entry) return;
-    const note = el('p', 'muted small', 'You can undo this for 24 hours.');
+    const note = el('p', 'muted small', 'Undo within 24 hours');
     const undoButton = el('button', 'ai-undo-button', 'Undo');
     undoButton.type = 'button';
     const undone = () => { note.textContent = draft ? 'Undone. The items the AI created have been removed.' : deleted ? 'Undone. Everything that was deleted is back.' : 'Undone. Your calendar is back to how it was.'; undoButton.remove(); };
@@ -619,8 +627,10 @@
       else { note.textContent = r.reason; if (r.final) undoButton.remove(); else undoButton.disabled = false; }
     });
     entry.markUndone = undone;
-    bubble.append(note, undoButton);
-    document.getElementById('ai-messages').scrollTop = document.getElementById('ai-messages').scrollHeight;
+    const actions = el('div', 'ai-result-actions');
+    actions.append(note, undoButton);
+    bubble.append(actions);
+    followConversation();
   }
 
   // Returns the set of proposals that were applied straight away by voice (saved, without the popup).
@@ -697,6 +707,24 @@
   }
 
   // ---------- chat panel ----------
+  // A reader can pause mid-stream by scrolling up. Follow new content only
+  // at the bottom, on their own next send, or when they ask to catch up.
+  let following = true, pendingScroll = 0, releaseSky;
+  let seen = { top: 0, width: 0, height: 0, content: 0 };
+  const measureLog = (log) => ({ top: log.scrollTop, width: log.clientWidth, height: log.clientHeight, content: log.scrollHeight });
+  function followConversation(force = false) {
+    if (force) following = true;
+    if (!panelOpen || pendingScroll) return;
+    pendingScroll = requestAnimationFrame(() => {
+      pendingScroll = 0;
+      if (!panelOpen) return;
+      const log = document.getElementById('ai-messages');
+      if (following && !log.querySelector('.ai-empty')) log.scrollTop = log.scrollHeight;
+      seen = measureLog(log);
+      document.getElementById('ai-latest').hidden = following || log.scrollHeight <= log.clientHeight;
+    });
+  }
+
   function buildUI() {
     // A labelled toolbar button (it used to be a floating sparkle). Ctrl/⌘ K opens it from anywhere.
     const button = document.createElement('button');
@@ -719,19 +747,76 @@
     panel.innerHTML = `
       <div class="ai-panel-header">
         <h2 id="ai-panel-title">Orion</h2>
+        <button type="button" id="ai-latest" aria-label="Jump to latest message" title="Jump to latest message" hidden>
+          <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4v16m-6-6 6 6 6-6"/></svg><span>Latest</span>
+        </button>
         <button type="button" id="ai-close-button" class="icon-button" aria-label="Close Orion"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="m6 6 12 12M6 18 18 6"/></svg></button>
       </div>
-      <div id="ai-messages" role="log" aria-live="polite"><p class="ai-empty">Ask about your plans, or describe a change, like “Move my run to Friday at 6.”</p></div>
+      <div class="ai-thread">
+        <div id="ai-messages" role="log" aria-label="Conversation" aria-live="polite" tabindex="0">
+          <div class="ai-empty">
+            <div class="ai-sky" aria-hidden="true">
+              <canvas></canvas>
+              <img class="ai-planet" src="landing/art/planet.png" width="158" height="158" alt="" draggable="false">
+
+            </div>
+            <h3>What’s the plan?</h3>
+            <p>Ask what’s next, move something, or hand me a goal to split up.</p>
+            <div class="ai-prompts">
+              <button type="button">What’s next on my list?</button>
+              <button type="button">Help me plan my week</button>
+              <button type="button">Break down a new goal</button>
+            </div>
+          </div>
+        </div>
+      </div>
+      <p id="ai-status" class="muted small" role="status"></p>
       <form id="ai-form">
-        <textarea id="ai-input" rows="1" aria-label="Message Orion" placeholder="Ask a question or describe a change"></textarea>
-        <button type="submit" id="ai-send-button">Send</button>
+        <textarea id="ai-input" rows="1" aria-label="Message Orion" placeholder="Message Orion…"></textarea>
+        <button type="submit" id="ai-send-button" aria-label="Send" title="Send">
+          <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 20V4M5 11l7-7 7 7"/></svg>
+        </button>
       </form>
-      <p id="ai-status" class="muted small"></p>
     `;
     document.body.appendChild(panel);
 
     const form = panel.querySelector('#ai-form');
     const input = panel.querySelector('#ai-input');
+    const log = panel.querySelector('#ai-messages');
+    const latest = panel.querySelector('#ai-latest');
+    log.addEventListener('scroll', () => {
+      if (!panelOpen || !log.clientHeight || log.querySelector('.ai-empty')) return;
+      const now = measureLog(log);
+      // Rotating, resizing or shorter content can move the log without the reader.
+      // New text only grows it. Neither means they chose to look back.
+      const reflowed = now.width !== seen.width || now.height !== seen.height || now.content < seen.content;
+      if (now.content - now.top - now.height <= 32) following = true;
+      else if (now.top < seen.top && !reflowed) following = false;
+      seen = now;
+      latest.hidden = following;
+    }, { passive: true });
+    latest.addEventListener('click', () => {
+      followConversation(true);
+      input.focus({ preventScroll: true });
+    });
+    if (typeof ResizeObserver === 'function') {
+      new ResizeObserver(() => {
+        if (!panelOpen || log.querySelector('.ai-empty')) return;
+        if (log.scrollHeight <= log.clientHeight) following = true;
+        followConversation();
+      }).observe(log);
+    }
+    releaseSky = window.PlannerMotion?.orionSky?.(panel.querySelector('.ai-sky'));
+    // A suggestion is an editable draft. Only Send (or Enter) uses a message.
+    panel.querySelectorAll('.ai-prompts button').forEach((prompt) => {
+      prompt.addEventListener('click', () => {
+        if (!input.value.trim()) {
+          input.value = prompt.textContent;
+          autoResizeTextarea(input);
+        }
+        input.focus();
+      });
+    });
 
     button.addEventListener('click', togglePanel);
     panel.querySelector('#ai-close-button').addEventListener('click', togglePanel);
@@ -743,6 +828,8 @@
     syncOverlay = () => {
       const modal = panelOpen && Boolean(overlayQuery && overlayQuery.matches);
       document.querySelectorAll('.workspace, .sidebar').forEach((el) => { el.inert = modal; });
+      if (modal) panel.setAttribute('aria-modal', 'true');
+      else panel.removeAttribute('aria-modal');
     };
     overlayQuery?.addEventListener?.('change', syncOverlay);
     // Keep the composer above the iPhone keyboard: the visual viewport shrinks while the keyboard is open.
@@ -765,7 +852,7 @@
 
     input.addEventListener('input', () => autoResizeTextarea(input));
     input.addEventListener('keydown', (event) => {
-      if (event.key === 'Enter' && !event.shiftKey) {
+      if (event.key === 'Enter' && !event.shiftKey && !event.isComposing) {
         event.preventDefault();
         form.requestSubmit();
       }
@@ -781,28 +868,26 @@
     document.getElementById('ai-panel').hidden = !panelOpen;
     document.body.classList.toggle('ai-open', panelOpen);
     syncOverlay();
+    window.PlannerMotion?.highlights();
     document.getElementById('ai-toggle-button').setAttribute('aria-expanded', String(panelOpen));
-    if (panelOpen) document.getElementById('ai-input').focus();
-    else document.getElementById('ai-toggle-button').focus();
+    if (panelOpen) {
+      document.getElementById('ai-input').focus({ preventScroll: true });
+      followConversation();
+    } else document.getElementById('ai-toggle-button').focus({ preventScroll: true });
   }
 
   function addPlainMessage(role, text) {
     const messagesEl = document.getElementById('ai-messages');
+    releaseSky?.();
+    releaseSky = null;
     messagesEl.querySelector('.ai-empty')?.remove();
     const bubble = document.createElement('div');
     bubble.className = `ai-bubble ai-bubble-${role}`;
     bubble.textContent = text;
     messagesEl.appendChild(bubble);
-    messagesEl.scrollTop = messagesEl.scrollHeight;
-    return bubble;
-  }
-
-  function createAssistantBubble() {
-    const messagesEl = document.getElementById('ai-messages');
-    messagesEl.querySelector('.ai-empty')?.remove();
-    const bubble = document.createElement('div');
-    bubble.className = 'ai-bubble ai-bubble-assistant';
-    messagesEl.appendChild(bubble);
+    // Play once on insertion, not on every reopen of an old conversation.
+    if (panelOpen) window.PlannerMotion?.spring(bubble, { y: 9, scale: .985 }, 310);
+    followConversation(role === 'user');
     return bubble;
   }
 
@@ -818,24 +903,12 @@
 
     const statusEl = document.getElementById('ai-status');
     const sendButton = document.getElementById('ai-send-button');
-    const messagesEl = document.getElementById('ai-messages');
-
     addPlainMessage('user', message);
     input.value = '';
     autoResizeTextarea(input);
     sending = true;
     sendButton.disabled = true;
     statusEl.textContent = 'Thinking…';
-
-    const { data: { session } } = await aiClient.auth.getSession();
-    if (!session) {
-      addPlainMessage('assistant', 'Please log in again.');
-      sending = false;
-      sendButton.disabled = false;
-      statusEl.textContent = '';
-      emit('ai-reply-done', { text: 'Please log in again.', proposals: 0 });
-      return;
-    }
 
     let proposals = [];
     let finalText = '';
@@ -846,6 +919,13 @@
     if (turn) { voiceTurns.forEach(t => { t.cancelled = true; }); voiceTurns.add(turn); } // a new spoken request supersedes older ones
     aborter = new AbortController();
     try {
+      const { data: { session } } = await aiClient.auth.getSession();
+      if (!session) {
+        if (turn) voiceTurns.delete(turn);
+        addPlainMessage('assistant', 'Please log in again.');
+        emit('ai-reply-done', { text: 'Please log in again.', proposals: 0 });
+        return;
+      }
       const response = await fetch(`${SUPABASE_URL}/functions/v1/ai-chat`, {
         method: 'POST',
         headers: {
@@ -867,8 +947,7 @@
         if (/^guest/.test(String(data?.limit || ''))) window.GuestUpgrade?.open();
         else if (data?.limit === 'signup_required' || data?.limit === 'confirm_email') window.AiAccess?.explain(data.limit);
       } else if (response.ok && response.body) {
-        statusEl.textContent = '';
-        const bubble = createAssistantBubble();
+        const bubble = addPlainMessage('assistant', '');
         const reader = response.body.getReader();
         const decoder = new TextDecoder();
         let fullText = '';
@@ -878,9 +957,11 @@
           if (done) break;
           fullText += decoder.decode(value, { stream: true });
           // Only the text part is shown while streaming; the proposals arrive at the very end.
-          bubble.innerHTML = formatAssistantText(AiCore.visibleText(fullText));
-          messagesEl.scrollTop = messagesEl.scrollHeight;
-          emit('ai-reply-delta', { text: AiCore.visibleText(fullText) });
+          const visible = AiCore.visibleText(fullText);
+          if (visible) statusEl.textContent = '';
+          bubble.innerHTML = formatAssistantText(visible);
+          followConversation();
+          emit('ai-reply-delta', { text: visible });
         }
 
         const reply = AiCore.parseReply(fullText);
@@ -900,6 +981,7 @@
             : "I'm not sure how to respond to that.";
         }
         finalText = reply.text || bubble.textContent;
+        followConversation();
         chatHistory.push({ role: 'user', content: message });
         // Recorded as suggestions for now; changes that really get applied by voice are marked "Done" once saved (below).
         replyText = reply.text;

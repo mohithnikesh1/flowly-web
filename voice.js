@@ -63,7 +63,7 @@
     mic: '<path d="M12 3a3 3 0 0 0-3 3v6a3 3 0 0 0 6 0V6a3 3 0 0 0-3-3z"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/>',
     micOff: '<path d="M9 9v3a3 3 0 0 0 5.1 2.1M15 9.3V6a3 3 0 0 0-5.7-1.3"/><path d="M5 11a7 7 0 0 0 11.5 5.4M19 11a7 7 0 0 1-.6 2.8M12 18v3M3 3l18 18"/>',
     stop: '<rect x="7" y="7" width="10" height="10" rx="2"/>',
-    end: '<path d="M18 6 6 18M6 6l12 12"/>',
+    end: '<path d="M2 13.2c.9-3.4 5-5.2 10-5.2s9.1 1.8 10 5.2a1.8 1.8 0 0 1-1.3 2.2l-3.3.8a1.7 1.7 0 0 1-2.1-1.4l-.3-2a12 12 0 0 0-6 0l-.3 2a1.7 1.7 0 0 1-2.1 1.4l-3.3-.8A1.8 1.8 0 0 1 2 13.2Z"/>',
     done: '<path d="m5 12 4.5 4.5L19 7"/>',
   };
   const iconButton = (icon, labelText) => {
@@ -84,6 +84,7 @@
   const doneBtn = iconButton('done', 'Done talking'), micBtn = iconButton('mic', 'Mute'), stopBtn = iconButton('stop', 'Stop reply'), endBtn = iconButton('end', 'End voice session');
   micBtn.setAttribute('aria-pressed', 'false');
   doneBtn.classList.add('orion-done');
+  endBtn.classList.add('orion-end');
   controls.append(doneBtn, micBtn, stopBtn, endBtn); controls.hidden = true; stopBtn.hidden = true; doneBtn.hidden = true;
   const naturalBtn = el('button', 'orion-natural', 'Natural voice'); naturalBtn.type = 'button';
   naturalBtn.title = "Download Orion's natural voice for a much better experience (one time, about 90-300 MB; it then runs on this device).";
@@ -91,14 +92,16 @@
   // Only Orion's words are shown: the sentence it is saying right now.
   const caption = el('div', 'orion-caption'); const captionText = el('p'); caption.append(captionText);
   caption.setAttribute('aria-live', 'polite');
+  caption.setAttribute('role', 'region');
+  caption.setAttribute('aria-label', 'Orion caption');
   root.append(strip, caption);
   const goHome = () => {
     if (root.classList.contains('is-live')) { if (root.parentElement !== document.body) document.body.append(root); }
     else if (root.parentElement !== topbar) topbar.insertBefore(root, topbar.querySelector('.actions'));
   };
   goHome();
-  // Native modal dialogs make everything outside them inert, and the phone chat sheet covers the toolbar, so the voice
-  // controls follow the top-most open surface (so the microphone can always be muted or ended).
+  // The live controls travel with the active surface. A wide chat panel also moves
+  // the toolbar, without necessarily resizing its actions. Never float over it.
   // Open modals in the order they were opened (document order is not stacking order: Edit opens over Goal details).
   const modalStack = [];
   function dockTarget(dialog) {
@@ -115,12 +118,13 @@
     open.forEach((d) => { if (!modalStack.includes(d)) modalStack.push(d); });
     const top = modalStack[modalStack.length - 1];
     const panel = document.getElementById('ai-panel');
-    const coversToolbar = typeof matchMedia === 'function' && matchMedia('(max-width: 1279px)').matches;
-    // Only a live session follows dialogs (so Mute and End stay reachable); the Talk to Orion button stays in the top bar.
+    // Where chat covers the toolbar, put the existing start button in chat
+    // too. This preserves the same consent check, call and keyboard controls.
     const live = root.classList.contains('is-live');
+    const inChat = panel && !panel.hidden && (live || panel.hasAttribute('aria-modal'));
     let target = null;
     if (live && top) target = dockTarget(top);
-    else if (live && panel && !panel.hidden && coversToolbar) target = panel.querySelector('.ai-panel-header');
+    else if (inChat) target = panel.querySelector('.ai-panel-header');
     const focused = root.contains(document.activeElement) ? document.activeElement : null;
     if (target) {
       if (root.parentElement !== target) {
@@ -128,18 +132,17 @@
         if (close) target.insertBefore(root, close); else target.append(root);
       }
     } else goHome();
-    root.classList.toggle('is-docked', Boolean(target));
+    root.classList.toggle('is-docked', live && Boolean(target));
+    if (live && target) caption.tabIndex = 0;
+    else caption.removeAttribute('tabindex');
     document.documentElement.classList.toggle('orion-floating', root.classList.contains('is-live') && !target);
     if (focused && document.activeElement !== focused) focused.focus();
   }
   let docking = true;
   const dockObserver = new MutationObserver(() => { if (docking) dock(); });
-  dockObserver.observe(document.body, { attributes: true, attributeFilter: ['open', 'hidden'], subtree: true });
-  const dockQuery = typeof matchMedia === 'function' ? matchMedia('(max-width: 1279px)') : null;
-  const onDockQuery = () => { if (docking) dock(); };
-  dockQuery?.addEventListener?.('change', onDockQuery);
+  dockObserver.observe(document.body, { attributes: true, attributeFilter: ['open', 'hidden', 'aria-modal'], subtree: true });
   // Turning voice off on this device stops the docking for good (Orion must not come back).
-  const stopDocking = () => { docking = false; dockObserver.disconnect(); dockQuery?.removeEventListener?.('change', onDockQuery); };
+  const stopDocking = () => { docking = false; dockObserver.disconnect(); };
 
   function setState(state, text) {
     S.state = state;
@@ -153,14 +156,28 @@
     if (state === 'review') showCaption('Have a look at the changes on screen, then approve or dismiss them.');
     if (reducedMotion()) draw(performance.now());
   }
-  let captionTimer = 0;
+  let captionTimer = 0, captionFrame = 0;
+  function hideCaption() {
+    // Keep a scrollable transcript on screen while someone reads it with the keyboard.
+    if (document.activeElement === caption) {
+      captionTimer = setTimeout(hideCaption, 1000);
+      return;
+    }
+    caption.classList.remove('is-shown');
+  }
   function showCaption(text, holdMs) {
     clearTimeout(captionTimer);
     if (!text) { caption.classList.remove('is-shown'); return; }
     captionText.textContent = text; caption.classList.add('is-shown');
-    if (holdMs) captionTimer = setTimeout(() => caption.classList.remove('is-shown'), holdMs);
+    if (root.classList.contains('is-docked') && !captionFrame) {
+      captionFrame = requestAnimationFrame(() => {
+        captionFrame = 0;
+        if (document.activeElement !== caption && !caption.matches(':hover')) caption.scrollTop = caption.scrollHeight;
+      });
+    }
+    if (holdMs) captionTimer = setTimeout(hideCaption, holdMs);
   }
-  const fadeCaption = (ms = 2600) => { clearTimeout(captionTimer); captionTimer = setTimeout(() => caption.classList.remove('is-shown'), ms); };
+  const fadeCaption = (ms = 2600) => { clearTimeout(captionTimer); captionTimer = setTimeout(hideCaption, ms); };
 
   // ---------- natural voice: opt-in download ----------
   let naturalStatus = null, naturalSettingsBtn = null;
@@ -309,7 +326,9 @@
     root.classList.remove('is-live'); startBtn.hidden = false; controls.hidden = true; dock();
     showCaption('');
     setState('off');
-    startBtn.focus();
+    const editor = document.querySelector('dialog[open] :is(.icon-button, button:not([disabled]))');
+    const composer = document.querySelector('#ai-panel:not([hidden]) #ai-input');
+    (editor || composer || startBtn).focus({ preventScroll: true });
   }
 
 

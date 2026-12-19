@@ -81,7 +81,19 @@
     }
     async refresh(through) { await this.read(); await this.reconcile(through); return this.read(); }
     async insert(table, payload) { return this.result(this.client.from(table).insert({ ...payload, user_id: this.user.id }).select().single()); }
-    async update(table, id, changes) { return this.result(this.client.from(table).update(changes).eq('id', id).eq('user_id', this.user.id).select().single()); }
+    async update(table, id, changes, expected) {
+      let query = this.client.from(table).update(changes).eq('id', id).eq('user_id', this.user.id);
+      if (table !== 'task_occurrences' || !expected) return this.result(query.select().single());
+      // Compare in the UPDATE itself. A refresh followed by a write still races another tab.
+      query = query.eq('status', expected.status).eq('scheduled_date', expected.scheduled_date);
+      query = expected.completed_at == null ? query.is('completed_at', null) : query.eq('completed_at', expected.completed_at);
+      if ('scheduled_time' in changes) {
+        query = expected.scheduled_time == null ? query.is('scheduled_time', null) : query.eq('scheduled_time', expected.scheduled_time);
+      }
+      const row = await this.result(query.select().maybeSingle());
+      if (!row) throw Object.assign(new Error('This task changed elsewhere. Your change wasn’t applied.'), { code: 'STALE_OCCURRENCE' });
+      return row;
+    }
     async remove(table, id) {
       const deleted = await this.result(this.client.from(table).delete().eq('id', id).eq('user_id', this.user.id).select('id'));
       if (!deleted?.length) throw new Error('This item no longer exists, or you cannot delete it. Refresh and try again.');

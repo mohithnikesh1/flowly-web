@@ -3,6 +3,44 @@ const assert = require('node:assert/strict');
 const C = require('../planner-core.js');
 const PlannerData = require('../planner-data.js');
 const {Query,setup}=require('./mock-api.cjs');
+test('a conditional occurrence edit cannot clobber a completion that wins the write race',async()=>{
+  const {db,client,date}=setup();
+  await db.refresh(date);
+  const seen=db.data.task_occurrences.find(x=>x.scheduled_date===date);
+  const actual=client.tables.task_occurrences.find(x=>x.id===seen.id);
+  const completion={status:'completed',completed_at:date+'T13:20:00Z'};
+  client.beforeUpdate=()=>Object.assign(actual,completion);
+  await assert.rejects(db.update('task_occurrences',seen.id,{scheduled_date:C.addDays(date,1),status:'pending',completed_at:null},seen),{code:'STALE_OCCURRENCE'});
+  assert.deepEqual(actual,{...seen,...completion});
+});
+test('guarded Undo compares against the saved date, status and completion timestamp',async()=>{
+  const {db,client,date}=setup();
+  await db.refresh(date);
+  const seen=db.data.task_occurrences.find(x=>x.scheduled_date===date);
+  const actual=client.tables.task_occurrences.find(x=>x.id===seen.id);
+  const saved=await db.update('task_occurrences',seen.id,{status:'completed',completed_at:date+'T14:30:00Z'},seen);
+  for(const other of [{scheduled_date:C.addDays(date,3)},{status:'skipped'},{completed_at:date+'T15:00:00Z'}]){
+    Object.assign(actual,saved,other);
+    await assert.rejects(db.update('task_occurrences',seen.id,{status:'pending',completed_at:null},saved),{code:'STALE_OCCURRENCE'});
+    assert.deepEqual(actual,{...saved,...other});
+  }
+  Object.assign(actual,saved,{note:'Keep the later note',scheduled_time:'11:45:00'});
+  const restored=await db.update('task_occurrences',seen.id,{status:'pending',completed_at:null},saved);
+  assert.equal(restored.status,'pending');
+  assert.equal(restored.note,'Keep the later note');
+  assert.equal(restored.scheduled_time,'11:45:00');
+});
+test('a time change cannot overwrite a more recent time, and service errors stay distinguishable',async()=>{
+  const {db,client,date}=setup();
+  await db.refresh(date);
+  const seen=db.data.task_occurrences.find(x=>x.scheduled_date===date);
+  const actual=client.tables.task_occurrences.find(x=>x.id===seen.id);
+  actual.scheduled_time='10:15:00';
+  await assert.rejects(db.update('task_occurrences',seen.id,{scheduled_time:'14:00'},seen),{code:'STALE_OCCURRENCE'});
+  assert.equal(actual.scheduled_time,'10:15:00');
+  client.fail='task_occurrences';
+  await assert.rejects(db.update('task_occurrences',seen.id,{status:'skipped'},seen),/Simulated database error/);
+});
 test('repeated generation preserves completed, skipped and rescheduled occurrences',async()=>{
   const{db,client,date,uid}=setup();
   client.tables.task_occurrences.push({id:'o1',task_id:'t1',user_id:uid,sequence_number:0,scheduled_date:C.addDays(date,8),status:'pending'},{id:'o2',task_id:'t1',user_id:uid,sequence_number:1,scheduled_date:C.addDays(date,-1),status:'completed',completed_at:'2026-01-01T00:00:00Z'},{id:'o3',task_id:'t1',user_id:uid,sequence_number:2,scheduled_date:date,status:'skipped'});

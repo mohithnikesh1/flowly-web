@@ -1,0 +1,57 @@
+/* Drag a task to another day. Colours come from the planner variables. */
+[data-occurrence].state-pending, [data-occurrence].state-missed { cursor: grab }
+[data-occurrence] button, [data-occurrence] summary, [data-occurrence] a { cursor: pointer }
+@media (pointer: coarse) {
+  [data-occurrence].state-pending, [data-occurrence].state-missed { -webkit-user-select: none; user-select: none; -webkit-touch-callout: none }
+}
+/* Grip cue for mouse users. Drawn in the row's left padding, so nothing moves. */
+@media (hover: hover) and (pointer: fine) {
+  [data-occurrence].state-pending::after, [data-occurrence].state-missed::after {
+    content: ""; position: absolute; left: 5px; top: calc(50% - 5px); width: 8px; height: 2px; border-radius: 1px;
+    background: var(--label-2, currentColor); box-shadow: 0 4px 0 var(--label-2, currentColor), 0 8px 0 var(--label-2, currentColor);
+    opacity: 0; pointer-events: none; transition: opacity .12s;
+  }
+  [data-occurrence].state-pending:hover::after, [data-occurrence].state-missed:hover::after { opacity: .55 }
+}
+html.pd-dragging, html.pd-dragging * { cursor: grabbing !important; -webkit-user-select: none !important; user-select: none !important }
+.pd-source { opacity: .42; transition: opacity .12s }
+.pd-source::after { opacity: 0 !important }
+.pd-lift {
+  position: fixed !important; left: 0; top: 0; margin: 0 !important; z-index: 1000; pointer-events: none; box-sizing: border-box;
+  background: var(--surface); border-radius: var(--r-md, 16px); box-shadow: 0 12px 28px rgba(0, 0, 0, .2), 0 0 0 1px var(--separator);
+  will-change: transform;
+}
+.pd-lift::before, .pd-lift::after { display: none !important }
+/* Day targets */
+.pd-day, .pd-off { transition: scale .14s ease, opacity .14s ease, outline-color .14s ease }
+.pd-day { outline: 1px solid color-mix(in srgb, var(--label) 22%, transparent); outline-offset: -1px }
+.pd-day.pd-over {
+  scale: 1.06; position: relative; z-index: 3; outline: 2px solid var(--accent-fill); outline-offset: 1px;
+}
+.pd-day.pd-over:not(.is-selected):not(.pd-strip-day.is-current) { background: color-mix(in srgb, var(--accent-fill) 24%, var(--surface)); color: var(--label) }
+.calendar-day.pd-day.pd-over { scale: 1.025 }
+.pd-off { opacity: .38; cursor: not-allowed !important }
+/* Fixed copy of the week, shown only when the real strip is scrolled away */
+.pd-strip {
+  position: fixed; z-index: 999; left: 8px; right: 8px; top: calc(8px + env(safe-area-inset-top, 0px)); max-width: 560px; margin-inline: auto;
+  display: none; grid-template-columns: repeat(7, 1fr); gap: 4px; padding: 6px; box-sizing: border-box;
+  background: var(--surface); border: 1px solid var(--separator); border-radius: var(--r-md, 16px); pointer-events: none;
+}
+.pd-strip.is-on { display: grid; pointer-events: auto }
+.pd-strip-day { display: grid; justify-items: center; align-content: center; gap: 2px; min-height: 52px; border-radius: 10px; color: var(--label); background: var(--surface-2, transparent) }
+.pd-strip-week { font-size: 12px; font-weight: 570; color: var(--label-2) }
+.pd-strip-num { font-size: 17px; font-weight: 690 }
+.pd-strip-day.is-today .pd-strip-num { text-decoration: underline; text-underline-offset: 3px }
+.pd-strip-day.is-current { background: var(--accent-fill); color: var(--on-accent) }
+.pd-strip-day.is-current .pd-strip-week { color: var(--on-accent) }
+@media (prefers-reduced-motion: reduce) {
+  .pd-day, .pd-off, .pd-source { transition: none }
+  .pd-day.pd-over, .calendar-day.pd-day.pd-over { scale: 1 }
+}
+html.reduce-motion .pd-day, html.reduce-motion .pd-off, html.reduce-motion .pd-source { transition: none }
+html.reduce-motion .pd-day.pd-over, html.reduce-motion .calendar-day.pd-day.pd-over { scale: 1 }
+/* The picked-up task is a small label, so the days under it stay readable. */
+.planner-body .agenda-row.pd-lift { display: flex; width: max-content; max-width: min(270px, 76vw); min-height: 0; padding: 10px 14px; border-radius: 10px }
+.pd-lift .actions, .pd-lift p { display: none }
+.pd-lift .check-button { flex: none; scale: .85 }
+.pd-lift h3 { overflow: hidden; white-space: nowrap; text-overflow: ellipsis }

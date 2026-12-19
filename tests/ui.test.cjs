@@ -2,7 +2,7 @@
 const test = require('node:test'), assert = require('node:assert/strict'), vm = require('node:vm'), fs = require('node:fs');
 const {setup}=require('./mock-api.cjs');
 class Element {
-  constructor(tag='div'){this.tagName=tag.toUpperCase();this.children=[];this.attributes={};this.listeners={};this.dataset={};this.className='';this.value='';this.style={};this._text='';this.parentElement=null;this.hidden=false;this.disabled=false;}
+  constructor(tag='div'){this.tagName=tag.toUpperCase();this.children=[];this.attributes={};this.listeners={};this.dataset={};this.className='';this.value='';this.style={setProperty(name,value){this[name]=String(value);}};this._text='';this.parentElement=null;this.hidden=false;this.disabled=false;}
   append(...nodes){for(let n of nodes){if(typeof n==='string'){const e=new Element('#text');e.textContent=n;n=e;}n.parentElement=this;this.children.push(n);}}
   replaceChildren(...nodes){this.children.forEach(n=>n.parentElement=null);this.children=[];this._text='';this.append(...nodes);}
   get textContent(){return this._text+this.children.map(n=>n.textContent).join('');} set textContent(v){this._text=String(v??'');this.children=[];}
@@ -12,6 +12,7 @@ class Element {
   focus(){this.focused=true;}
   contains(n){return n===this||this.descendants().includes(n);}
   get isConnected(){return Boolean(this.parentElement)||this.tagName==='BODY';}
+  get lastChild(){return this.children.at(-1)??null;}
   addEventListener(name,fn){(this.listeners[name]||=[]).push(fn);}
   async fire(name,extra={}){const event={target:this,currentTarget:this,preventDefault(){},...extra};if(this['on'+name])await this['on'+name](event);for(const fn of this.listeners[name]||[])await fn(event);}
   async click(){if(!this.disabled)await this.fire('click');}
@@ -20,7 +21,7 @@ class Element {
   querySelectorAll(selector){return this.descendants().filter(n=>selector==='[data-view]'?Boolean(n.dataset.view):selector==='[data-page]'?Boolean(n.dataset.page):selector==='[data-icon]'?Boolean(n.dataset.icon):selector.startsWith('.')?n.className.split(' ').includes(selector.slice(1)):selector.startsWith('#')?n.id===selector.slice(1):selector==='button'?n.tagName==='BUTTON':n.tagName===selector.toUpperCase());}
   querySelector(s){return this.querySelectorAll(s)[0]||null;}
 }
-async function createUI(preview=false,guest=false,tier=null){
+async function createUI(preview=false,guest=false,tier=null,loading=false){
   const fixture=setup(),{client,date,uid}=fixture;
   // A guest (anonymous "Try it" account) has no email.
   if(guest)client.auth.getSession=async()=>({data:{session:{user:{id:uid,email:null,is_anonymous:true}}},error:null});client.tables.tasks[0].title='Review circuit notes';
@@ -37,16 +38,42 @@ async function createUI(preview=false,guest=false,tier=null){
   const nav=new Element('nav');nav.className='main-nav';body.append(nav);
   for(const page of ['today','calendar','goals','progress','settings']){const b=new Element('button');b.dataset.page=page;nav.append(b);}
   const document={body,documentElement:new Element('html'),hidden:false,addEventListener(){},querySelector:s=>body.querySelector(s),getElementById:id=>ids[id]||body.descendants().find(e=>e.id===id),createElement:t=>new Element(t),createTextNode:t=>{const e=new Element('#text');e.textContent=t;return e;},querySelectorAll:s=>body.querySelectorAll(s)};
+  let domReady;
+  if (loading) {
+    document.readyState='loading';
+    document.addEventListener=(name,fn,options)=>{
+      if(name==='DOMContentLoaded') {
+        assert.equal(options?.once,true);
+        domReady=fn;
+      }
+    };
+  }
   class MockFormData{
     constructor(form){this.fields=form.descendants().filter(n=>n.name&&['INPUT','SELECT','TEXTAREA'].includes(n.tagName)&&(!n.disabled)&&(n.type!=='checkbox'||n.checked));}
     *[Symbol.iterator](){for(const n of this.fields)yield[n.name,String(n.value)];}getAll(name){return this.fields.filter(n=>n.name===name).map(n=>String(n.value));}
   }
   const context=vm.createContext({document,console,Intl,Date,Map,Set,Array,Object,Number,String,Boolean,Math,Error,Promise,FormData:MockFormData,setTimeout:()=>0,clearTimeout(){},setInterval:()=>0,supabase:{createClient:()=>client},SUPABASE_URL:'https://example.invalid',SUPABASE_PUBLISHABLE_KEY:'sb_publishable_fixture',location:{replace(){}},confirm:()=>true,...(tier?{localStorage:{store:tier==='auto'?{}:{'flowly-tier-choice':tier},getItem(k){return this.store[k]??null;},setItem(k,v){this.store[k]=String(v);},removeItem(k){delete this.store[k];}}}:{})});
   for(const file of ['planner-core.js',...(tier?['planner-tier.js','planner-rank.js']:[]),preview?'preview-data.js':'planner-data.js','app.js'])vm.runInContext(fs.readFileSync(require('node:path').join(__dirname,'..',file),'utf8'),context,{filename:file});
+  if(loading){
+    // Simulate the following scripts registering before the parser finishes.
+    await new Promise(resolve=>setImmediate(resolve));
+    assert.equal(vm.runInContext('initialized',context),false);
+    assert.equal(typeof domReady,'function');
+    const events=[];
+    context.CustomEvent=class {constructor(type,options){this.type=type; this.detail=options.detail;}};
+    context.window={dispatchEvent:event=>events.push(event)};
+    document.readyState='interactive';
+    await domReady();
+    assert.deepEqual(events.filter(e=>e.type==='planner-ready').map(e=>e.detail.user.id),[uid]);
+  }
   for(let i=0;i<100;i++){if(vm.runInContext('initialized',context))break;await new Promise(r=>setTimeout(r,1));}
   assert.equal(vm.runInContext('initialized',context),true,ids['startup-message'].textContent);
   return{...fixture,context,document,ids,tabs,body};
 }
+test('a fast login waits for the Orion and account scripts before notifying them',async()=>{
+  const u=await createUI(false,false,null,true);
+  assert.equal(u.ids.planner.hidden,false);
+});
 test('app initializes and renders enabled Today, goal and check-in controls',async()=>{const u=await createUI();assert.equal(u.ids.planner.hidden,false);assert.match(u.ids['focus-checkins'].textContent,/Avoid scrolling/);const buttons=u.body.querySelectorAll('button');assert.ok(buttons.length>10);assert.equal(buttons.some(b=>b.disabled),false);});
 test('month navigation renders 42 dates and selects a day',async()=>{const u=await createUI();await u.tabs[2].click();const cells=u.ids['calendar-grid'].querySelectorAll('.calendar-day');assert.equal(cells.length,42);await cells[5].click();assert.ok(u.ids['day-agenda'].querySelector('.agenda-heading'));});
 test('goal edit keeps quotes and markup as literal text and saves',async()=>{const u=await createUI();u.client.tables.goals[0].title='Read "C" <basics>';await vm.runInContext('refresh()',u.context);vm.runInContext("goalDialog(goalById('g1'))",u.context);assert.equal(u.document.getElementById('field-title').value,'Read "C" <basics>');u.document.getElementById('field-title').value='Revised "title"';await u.ids['editor-form'].fire('submit');assert.equal(u.client.tables.goals[0].title,'Revised "title"');assert.equal(u.ids['editor-dialog'].open,false);});
@@ -62,9 +89,12 @@ test('sidebar changes visible workspace and goal drawer retains milestone contro
 });
 test('completion saves before feedback and moves occurrence into completed group',async()=>{
   const u=await createUI(),occ=u.client.tables.task_occurrences.find(o=>o.scheduled_date===u.date);
+  assert.equal(u.ids['day-summary'].style['--completed'], '0turn');
   const row=u.ids['day-agenda'].descendants().find(n=>n.dataset.occurrence===occ.id);
   await row.querySelector('.check-button').click();
   assert.equal(u.client.tables.task_occurrences.find(o=>o.id===occ.id).status,'completed');
+  const total=u.client.tables.task_occurrences.filter(o=>o.scheduled_date===u.date).length;
+  assert.equal(u.ids['day-summary'].style['--completed'], (1/total)+'turn');
   const done=u.ids['day-agenda'].querySelector('.completed-section');assert.ok(done);assert.match(done.textContent,/Completed \(1\)/);
   assert.equal(u.ids['day-summary'].textContent,'1 of 1 complete');
   await done.querySelector('.check-button').click();assert.equal(u.client.tables.task_occurrences.find(o=>o.id===occ.id).status,'pending');
@@ -202,7 +232,7 @@ test('reduced motion suppresses animation API while keeping actions available',a
 
 // The downloadable demo uses the real app with a disconnected in-memory adapter.
 test('sample preview initializes without Supabase and supports complete/undo',async()=>{
-  const u=await createUI(true);assert.match(u.ids['account-name'].textContent,/Mohith/);
+  const u=await createUI(true);assert.equal(u.ids['account-name'].textContent,'Alex');
   const rows=u.ids['day-agenda'].querySelectorAll('.agenda-row');assert.equal(rows.length,4);
   await rows[0].querySelector('.check-button').click();assert.equal(u.ids['day-summary'].textContent,'1 of 4 complete');
   await u.ids['day-agenda'].querySelector('.completed-section').querySelector('.check-button').click();
@@ -210,22 +240,28 @@ test('sample preview initializes without Supabase and supports complete/undo',as
   assert.equal(vm.runInContext('LOGIN_PAGE',u.context),'preview-login.html');
 });
 
-test('a guest account (no email) opens the planner and is shown as Guest',async()=>{const u=await createUI(false,true);assert.equal(u.ids.planner.hidden,false);assert.equal(u.ids['account-name'].textContent,'Guest');assert.match(u.ids['settings-email'].textContent,/Guest account/);});
+test('a guest account opens the planner with one Guest label and a settings link',async()=>{
+  const u=await createUI(false,true);
+  assert.equal(u.ids.planner.hidden,false);
+  assert.equal(u.ids['account-name'].textContent,'Guest');
+  assert.equal(u.ids['welcome-message'].textContent,'Profile and settings');
+  assert.match(u.ids['settings-email'].textContent,/Guest account/);
+});
 
 // ---------- Today adapts to how the person has been doing ----------
 const tierCard=u=>u.ids['tier-card'],cardButton=(u,text)=>tierCard(u).querySelectorAll('button').find(b=>b.textContent.includes(text));
 test('without the tier rules loaded (the preview) Today is unchanged and the card stays hidden',async()=>{const u=await createUI();assert.equal(tierCard(u).hidden,true);assert.equal(u.ids['planning-view'].getAttribute('data-look'),undefined);});
 test('each look draws its own card, only on Today',async()=>{
-  const steady=await createUI(false,false,'steady');assert.equal(tierCard(steady).hidden,false);assert.equal(steady.ids['planning-view'].getAttribute('data-look'),'steady');assert.match(tierCard(steady).textContent,/You’re (on a roll|doing well)\./);
-  const building=await createUI(false,false,'building');assert.match(tierCard(building).textContent,/You’re getting there\./);assert.ok(tierCard(building).querySelector('.tier-chart'));assert.equal(tierCard(building).querySelectorAll('.tier-col').length,7);
-  const calm=await createUI(false,false,'restart');assert.equal(calm.ids['planning-view'].getAttribute('data-look'),'restart');assert.equal(calm.ids['planning-view'].getAttribute('data-plan'),'closed');assert.match(tierCard(calm).textContent,/It’s okay\. Today is a fresh start\./);
+  const steady=await createUI(false,false,'steady');assert.equal(tierCard(steady).hidden,false);assert.equal(steady.ids['planning-view'].getAttribute('data-look'),'steady');assert.match(tierCard(steady).textContent,/(days in a row|Going pretty well)\./);
+  const building=await createUI(false,false,'building');assert.match(tierCard(building).textContent,/Patchy, but moving\./);assert.ok(tierCard(building).querySelector('.tier-chart'));assert.equal(tierCard(building).querySelectorAll('.tier-col').length,7);
+  const calm=await createUI(false,false,'restart');assert.equal(calm.ids['planning-view'].getAttribute('data-look'),'restart');assert.equal(calm.ids['planning-view'].getAttribute('data-plan'),'closed');assert.match(tierCard(calm).textContent,/That happens\. Here’s today\./);
   // Other pages and other days are never restyled.
   vm.runInContext("setPage('goals')",calm.context);assert.equal(tierCard(calm).hidden,true);assert.equal(calm.ids['planning-view'].getAttribute('data-look'),undefined);
   vm.runInContext("setPage('calendar')",calm.context);assert.equal(tierCard(calm).hidden,true);assert.equal(calm.ids['planning-view'].getAttribute('data-plan'),undefined);
   vm.runInContext("setPage('today')",calm.context);assert.equal(tierCard(calm).hidden,false);
 });
 test('automatic: a brand-new account gets the gentle start, and the look is kept for the day',async()=>{
-  const u=await createUI(false,false,'auto');assert.equal(vm.runInContext('tierInfo.tier',u.context),'new');assert.equal(u.ids['planning-view'].getAttribute('data-look'),'restart');assert.match(tierCard(u).textContent,/Welcome\. Let’s start small\./);
+  const u=await createUI(false,false,'auto');assert.equal(vm.runInContext('tierInfo.tier',u.context),'new');assert.equal(u.ids['planning-view'].getAttribute('data-look'),'restart');assert.match(tierCard(u).textContent,/Welcome\. One thing first\./);
   assert.deepEqual(JSON.parse(vm.runInContext("localStorage.getItem('flowly-tier:user1')",u.context)),{date:u.date,tier:'new'});
 });
 test('fresh start: one tap saves a clean check-in, the next thing is offered, and nothing is completed by starting',async()=>{
@@ -238,14 +274,14 @@ test('fresh start: one tap saves a clean check-in, the next thing is offered, an
   assert.match(tierCard(u).textContent,/Review circuit notes/);
   const occ=u.client.tables.task_occurrences.find(o=>o.scheduled_date===u.date);
   await cardButton(u,'Mark It Done').click();assert.equal(u.client.tables.task_occurrences.find(o=>o.id===occ.id).status,'completed');
-  assert.match(tierCard(u).textContent,/That’s today’s step\. Well done\./);assert.match(tierCard(u).textContent,/1 task done today · checked in/);
+  assert.match(tierCard(u).textContent,/That’s today handled\./);assert.match(tierCard(u).textContent,/1 task done today · checked in/);
 });
 test('fresh start: "I slipped" opens the normal check-in form and is thanked, not congratulated',async()=>{
   const u=await createUI(false,false,'restart');
   await cardButton(u,'I slipped').click();assert.equal(u.ids['editor-dialog'].open,true);assert.equal(u.document.getElementById('field-status').value,'relapse');
   await u.ids['editor-form'].fire('submit');assert.equal(u.client.tables.avoidance_checkins.at(-1).status,'relapse');
   u.client.tables.task_occurrences.filter(o=>o.scheduled_date===u.date).forEach(o=>{o.status='skipped';});await vm.runInContext('refresh()',u.context);
-  assert.match(tierCard(u).textContent,/Thanks for being honest\. Tomorrow is a new day\./);assert.doesNotMatch(tierCard(u).textContent,/Well done/);
+  assert.match(tierCard(u).textContent,/Logged\. That took honesty\./);assert.doesNotMatch(tierCard(u).textContent,/Well done/);
 });
 test('fresh start: an earlier task is only moved to today by "Start With This", and earlier tasks stay reachable',async()=>{
   const u=await createUI(false,false,'restart'),C2=require('../planner-core.js');
@@ -292,6 +328,77 @@ test('week strip: every day carries its date, and a fully finished day is marked
   assert.match(dayButtons().find(b=>b.dataset.date===u.date).querySelector('.date-dot').className,/all-done/);
 });
 
+test('moving or skipping one task offers Undo, which puts back exactly what was there',async()=>{
+  const u=await createUI(),C2=require('../planner-core.js');
+  const id=u.client.tables.task_occurrences.find(o=>o.scheduled_date===C2.addDays(u.date,-1)).id,now=()=>u.client.tables.task_occurrences.find(o=>o.id===id);
+  const before={...now()};assert.equal(before.status,'missed');
+  for(const fields of [{scheduled_date:C2.addDays(u.date,3),status:'pending',completed_at:null},{status:'skipped',completed_at:null}]){
+    assert.equal(await vm.runInContext(`withUndo(db.data.task_occurrences.find(o=>o.id===${JSON.stringify(id)}),${JSON.stringify(fields)},'Changed.')`,u.context),true);
+    assert.equal(now().status,fields.status);
+    const undo=u.ids['page-status'].querySelector('button');assert.equal(undo.textContent,'Undo');await undo.click();
+    assert.equal(now().status,'missed');assert.equal(now().scheduled_date,before.scheduled_date);
+  }
+});
+
+test('a stale move or Undo refreshes once and never offers to retry the stale change',async()=>{
+  const u=await createUI(),date=u.date;
+  const live=u.client.tables.task_occurrences.find(o=>o.scheduled_date===date);
+  const id=JSON.stringify(live.id),value=()=>vm.runInContext(`db.data.task_occurrences.find(o=>o.id===${id}).status`,u.context);
+  const move=()=>vm.runInContext(`withUndo(db.data.task_occurrences.find(o=>o.id===${id}),{scheduled_date:C.addDays(today(),1),status:'pending',completed_at:null},'Moved.')`,u.context);
+  live.status='completed';live.completed_at=date+'T10:00:00Z';
+  await move();
+  assert.equal(value(),'completed');assert.equal(live.scheduled_date,date);
+  assert.match(u.ids['page-status'].textContent,/changed elsewhere/);
+  assert.doesNotMatch(u.ids['page-status'].textContent,/Try Again|Undo/);
+  live.status='pending';live.completed_at=null;
+  await vm.runInContext('refresh()',u.context);assert.equal(await move(),true);
+  const moved=live.scheduled_date;
+  live.status='completed';live.completed_at=date+'T11:00:00Z';
+  await u.ids['page-status'].querySelector('button').click();
+  assert.equal(live.scheduled_date,moved);assert.equal(value(),'completed');
+  assert.equal(live.completed_at,date+'T11:00:00Z');
+  assert.match(u.ids['page-status'].textContent,/changed elsewhere/);
+  assert.equal(vm.runInContext('ui.busy',u.context),false);
+});
+test('past flowers retain finished tasks and inactive check-ins without counting pauses or future placeholders',async()=>{
+  const u=await createUI(),C=require('../planner-core.js'),day=C.addDays(u.date,-1);
+  const tables=u.client.tables;
+  tables.goals[1].start_date=day;
+  tables.avoidance_checkins.push({id:'old-answer',goal_id:'g2',user_id:u.uid,checkin_date:day,status:'difficult_day'});
+  const task=tables.task_occurrences.find(o=>o.scheduled_date===day);
+  Object.assign(task,{status:'completed',completed_at:day+'T12:00:00Z'});
+  const tally=async()=>{await vm.runInContext('refresh()',u.context);return {...vm.runInContext(`dayTally('${day}')`,u.context)};};
+  assert.deepEqual(await tally(),{done:2,total:2});
+  for(const g of tables.goals){
+    g.status='completed';
+    tables.goal_pause_periods.push({id:'p'+g.id,goal_id:g.id,user_id:u.uid,paused_at:u.date,resumed_at:null});
+  }
+  assert.deepEqual(await tally(),{done:2,total:2});
+  assert.deepEqual({...vm.runInContext('dayTally(today())',u.context)},{done:0,total:0});
+  vm.runInContext(`ui.date='${day}';ui.selected=ui.date;render()`,u.context);
+  assert.match(u.ids['day-agenda'].textContent,/History/);
+  assert.match(u.ids['day-agenda'].textContent,/Review circuit notes/);
+  assert.match(u.ids['day-agenda'].textContent,/Hard day/);
+  assert.equal(u.ids['day-agenda'].querySelector('.check-button'),null);
+  tables.goal_pause_periods.find(p=>p.goal_id==='g2').paused_at=day;
+  assert.deepEqual(await tally(),{done:1,total:1});
+  Object.assign(tables.task_occurrences.find(o=>o.id===task.id),{status:'pending',completed_at:null});
+  // A pending placeholder is not an answer. On refresh the real reconciler
+  // correctly marks this pre-pause day missed, and the pause day is excluded.
+  await vm.runInContext('db.read()',u.context);
+  assert.deepEqual({...vm.runInContext(`dayTally('${day}')`,u.context)},{done:0,total:0});
+  assert.deepEqual(await tally(),{done:0,total:1});
+  assert.equal(tables.task_occurrences.find(o=>o.id===task.id).status,'missed');
+  tables.goal_pause_periods.find(p=>p.goal_id==='g1').paused_at=day;
+  assert.deepEqual(await tally(),{done:0,total:0});
+});
+test('editing a day saved as missed keeps that answer selected',async()=>{
+  const u=await createUI();
+  vm.runInContext("checkinDialog(goalById('g2'),C.addDays(today(),-1))",u.context);
+  const options=u.document.getElementById('field-status').children.map(o=>o.value);
+  assert.deepEqual(options,['clean','difficult_day','relapse','missed']);
+});
+
 // ---------- Points and rank ----------
 test('points: the counter shows the total, a completed task adds 10 and says so, undoing takes them back',async()=>{
   const u=await createUI(false,false,'building'),chip=u.ids['rank-chip'];
@@ -315,8 +422,11 @@ test('points: reaching a new rank is announced, and without the rules loaded the
   await u.ids['day-agenda'].descendants().find(n=>n.dataset.occurrence===occ.id).querySelector('.check-button').click();
   assert.equal(u.ids['rank-chip'].textContent,'100');assert.equal(u.ids['rank-chip'].dataset.rank,'mover');
   const up=u.document.getElementById('rank-up');assert.ok(up);assert.equal(up.hidden,false);assert.equal(up.dataset.rank,'mover');assert.equal(up.getAttribute('role'),'status');assert.match(up.textContent,/New rank.*Mover.*100 points\. Next: Builder at 300\./);
+  assert.equal(up.lastChild.getAttribute('aria-label'),'Close');
   // The profile picture carries the new rank's badge, and the Progress ladder marks it.
   assert.equal(u.ids['user-initial'].querySelector('.rank-badge').dataset.rank,'mover');
   vm.runInContext("setPage('progress')",u.context);const card=u.ids['progress-list'].querySelector('.rank-card');assert.equal(card.dataset.rank,'mover');assert.ok(card.querySelector('.rank-medal'));
+  await Promise.resolve();
+  assert.equal(up.hidden,true,'switching pages clears the celebration');
   const plain=await createUI();assert.equal(plain.ids['rank-chip'].hidden,true);
 });

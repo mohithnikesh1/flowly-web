@@ -304,7 +304,12 @@
     if (!orb) return false;
     wave = orb.querySelector('.orion-wave'); caption = orb.querySelector('.orion-caption'); controls = orb.querySelector('.orion-controls');
     if (!wave) { orb = null; return false; }
-    new MutationObserver(() => { if (floating()) { if (!current) schedule(60); } else { clearTimeout(timer); release(); } }).observe(orb, { attributes: true, attributeFilter: ['class'] });
+    // Position the call buttons before the first paint after undocking. A
+    // delayed first placement flashes them at the bottom of the workspace.
+    new MutationObserver(() => {
+      if (!floating()) { clearTimeout(timer); release(); }
+      else if (!current) place();
+    }).observe(orb, { attributes: true, attributeFilter: ['class'] });
     // Scrolling and page changes do not move it by themselves: it checks its place the next time it talks.
     // A resize (a phone turning, a scrollbar appearing) only moves it when it would otherwise be off the screen.
     const resized = () => {
@@ -318,7 +323,11 @@
     root.visualViewport?.addEventListener?.('resize', resized, { passive: true });
     // The top bar's buttons change width (the chat opening, a phone turning): the fixed buttons follow.
     const actions = doc.querySelector('.topbar .actions');
-    if (actions && typeof ResizeObserver === 'function') new ResizeObserver(() => { if (floating() && current) placeControls(); }).observe(actions);
+    if (actions && typeof ResizeObserver === 'function') {
+      const observer = new ResizeObserver(() => { if (floating() && current) placeControls(); });
+      observer.observe(actions);
+      observer.observe(actions.parentElement);
+    }
     root.addEventListener('planner-motion-change', () => { if (floating()) schedule(0); });
     root.addEventListener('orion-roam-change', () => { if (floating()) schedule(0); });
     // Orion starts to talk (its state, or the first words of a caption): check the orb's place.

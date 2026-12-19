@@ -3,6 +3,9 @@
    everything else stays neutral. Dark values apply under prefers-color-scheme (unless Light is chosen) and under
    [data-theme="dark"]. Contrast is calculated: text pairs are 4.5:1 or better, focus rings and chart marks 3:1 or better. */
 :root{
+  --flowly-paper:#fffdf7;--flowly-ink:#0a203b;--flowly-copy:#34465b;--flowly-yellow:#ffce40;
+  --flowly-dots:radial-gradient(#49606822 1px,transparent 1.4px);
+  --flowly-sky:linear-gradient(155deg,#fffdf7 44%,#d9ecff 68%,#ffefbd 87%);
   color-scheme:light;
   --bg:#f7f7f9;--surface:#ffffff;--raised:#ffffff;--surface-2:#efeff2;--surface-3:#e5e5ea;
   --separator:#e5e5ea;--control-border:#8e8e96;
@@ -856,7 +859,7 @@ input:not([type=checkbox]):not([type=radio]):not([type=range]),select,textarea{f
 }
 /* ---------- Talk to Orion: Flowly's voice button ---------- */
 /* A charcoal button (warm and gold-edged in dark mode) with a gold rounded-square badge holding three voice bars. */
-:root{--orion-btn-bg:#29272b;--orion-btn-fg:#f7f5ef;--orion-btn-hover:#3a373c;--orion-btn-ring:transparent}
+:root{--orion-btn-bg:var(--flowly-ink);--orion-btn-fg:white;--orion-btn-hover:#204875;--orion-btn-ring:transparent}
 @media (prefers-color-scheme:dark){:root:not([data-theme="light"]){--orion-btn-bg:#2a2a2e;--orion-btn-fg:#f7f5ef;--orion-btn-hover:#34343a;--orion-btn-ring:rgba(244,197,66,.45)}}
 :root[data-theme="dark"]{--orion-btn-bg:#2a2a2e;--orion-btn-fg:#f7f5ef;--orion-btn-hover:#34343a;--orion-btn-ring:rgba(244,197,66,.45)}
 .orion-start{display:inline-flex;align-items:center;gap:9px;min-height:38px;padding:4px 14px 4px 4px;border-radius:var(--r-md);background:var(--orion-btn-bg);color:var(--orion-btn-fg);box-shadow:inset 0 0 0 1px var(--orion-btn-ring),0 1px 2px rgba(0,0,0,.12);font-size:var(--fs-button);font-weight:600;letter-spacing:-.005em;white-space:nowrap}
