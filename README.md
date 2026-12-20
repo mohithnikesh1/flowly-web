@@ -4,124 +4,107 @@
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset=".github/readme/hero-dark.svg">
     <source media="(prefers-color-scheme: light)" srcset=".github/readme/hero-light.svg">
-    <img alt="Flowly: plan your goals, build your habits, with Orion, your AI planning partner" src=".github/readme/hero-dark.svg" width="100%">
+    <img alt="Flowly — Plan your goals. Build your habits." src=".github/readme/hero-dark.svg" width="100%">
   </picture>
 </a>
 
 <br>
 
-<a href="https://mohithnikesh1.github.io/flowly-web/"><img src=".github/readme/btn-open.svg" alt="Open Flowly" height="52"></a>&nbsp;<a href="https://github.com/mohithnikesh1/flowly-web/releases/latest"><img src=".github/readme/btn-windows.svg" alt="Download the Windows app" height="52"></a>&nbsp;<a href="https://github.com/mohithnikesh1/flowly-web/releases/latest"><img src=".github/readme/btn-mac.svg" alt="Download the Mac app" height="52"></a>
+<a href="https://mohithnikesh1.github.io/flowly-web/"><img src=".github/readme/btn-open.svg" alt="Open Flowly" height="52"></a>&nbsp;<a href="https://github.com/mohithnikesh1/flowly-web/releases/download/v0.1.1/Flowly_0.1.1_x64-setup.exe"><img src=".github/readme/btn-windows.svg" alt="Download Flowly for Windows x64" height="52"></a>&nbsp;<a href="https://github.com/mohithnikesh1/flowly-web/releases/download/v0.1.1/Flowly_0.1.1_universal.dmg"><img src=".github/readme/btn-mac.svg" alt="Download Flowly for macOS" height="52"></a>
 
 <br><br>
 
-**A goal, habit and calendar planner with a friendly AI that helps you plan, and then gets out of your way.**
+<sub>Windows and Mac downloads are unsigned v0.1.1 test builds. <a href="https://github.com/mohithnikesh1/flowly-web/releases/latest">Latest release</a></sub>
 
 </div>
 
-<img src=".github/readme/divider.svg" width="100%" alt="">
+# Flowly
 
-## ✨ What Flowly does
+Flowly puts your goals, daily tasks and habit check-ins on one calendar. Drag a task to another day, or ask Orion to move it for you.
 
-<table>
-<tr>
-<td width="50%" valign="top">
+[Watch the calendar demo](https://mohithnikesh1.github.io/flowly-web/?home=1#tour) · [Log in](https://mohithnikesh1.github.io/flowly-web/?auth=login) · [Create an account](https://mohithnikesh1.github.io/flowly-web/?auth=signup)
 
-### 🎯 Goals that move
-Break a big goal into milestones and tasks. Flowly shows the next step for each goal and how far along you are.
+## Get started
 
-</td>
-<td width="50%" valign="top">
-
-### 📅 Your day, at a glance
-**Today**, **Week** and **Month** views, one-time and repeating tasks, easy rescheduling, and an **Overdue** page that keeps things from slipping.
-
-</td>
-</tr>
-<tr>
-<td valign="top">
-
-### 🌱 Habits you're cutting down on
-Daily check-ins (*Clean*, *Hard Day*, *Slipped*), a consistency score and streaks. Progress over perfection.
-
-</td>
-<td valign="top">
-
-### 📈 Progress you can feel
-A completion chart, your check-in history, and **points with seven ranks** to climb.
-
-</td>
-</tr>
-<tr>
-<td valign="top">
-
-### 🟡 Orion, your AI partner
-Type or **talk** to Orion. It suggests changes that you review and apply (with **Undo**), finds things for you and points them out on the page. Orion needs a free account with a confirmed email; guests get the full planner.
-
-</td>
-<td valign="top">
-
-### 🌗 Made to feel good
-Light, dark or system theme, installs to your phone's home screen, respects *reduced motion*, and has desktop apps for Windows and Mac.
-
-</td>
-</tr>
-</table>
+- **On the web**, [open Flowly](https://mohithnikesh1.github.io/flowly-web/) and choose **Continue as Guest** to start planning without an email. The homepage demo shows Orion moving piano practice, adding coffee with a friend and breaking a presentation into three steps.
+- **On Windows and Mac**, the app opens directly to **Log In**. You can also choose **Create Account** or **Continue as Guest**. If you’re already signed in, Flowly opens your planner.
+- **To keep your guest planner**, choose **Sign Up** inside the planner and confirm your email before logging out. If you log out as a guest, you can’t recover that planner.
 
 <img src=".github/readme/divider.svg" width="100%" alt="">
 
-## 👀 A look inside
+## Plan a day
 
-<div align="center">
-  <img src=".github/readme/today.png" alt="The Today page: tasks for the day, a habit check-in and each goal's next step" width="100%">
-  <br><sub><b>Today:</b> your tasks, habit check-ins and each goal's next step, all in one place.</sub>
-  <br><br>
-  <img src=".github/readme/progress.png" alt="The Progress page: tasks done, milestones reached and check-ins kept" width="100%">
-  <br><sub><b>Progress:</b> week, month and year views of what you got done.</sub>
-</div>
+**Today** shows what’s on your calendar, which habits need a check-in and what’s next for each goal. In this example, Alex has four tasks left and 296 points.
+
+![Today shows a history paper outline scheduled for 10 AM, two reading tasks and a habit check-in.](.github/readme/today.png)
+
+- **Goals** connect tasks to milestones. “Outline the essay” belongs to the first draft of Alex’s history paper.
+- **Calendar** lets you switch between Day, Week and Month, schedule recurring tasks and drag work to another day.
+- **Check-ins** track habits you’re cutting down on. Choose **Clean**, **Hard Day** or **Slipped**. Keeping a habit on a hard day earns six points.
+
+Checking off the outline earns 10 points. Alex goes from 296 to 306, reaches **Builder** at 300 and lights up the first petal on Sunday’s flower. Open **Progress** to see all seven ranks and review your week, month or year.
+
+![Progress shows Builder at 306 points, seven daily flowers and weekly totals for tasks, milestones and check-ins.](.github/readme/progress.png)
+
+The planner starts in Light. In **Settings → Appearance**, choose Light, Dark or System for each device. Flowly also respects your reduced motion preference.
+
+## Ask Orion
+
+Orion is optional. To use it, confirm your account email and turn on AI in Flowly. Choose **Ask Orion** to type or **Talk to Orion** to speak.
+
+| Try asking | What Orion does |
+| --- | --- |
+| “Move piano practice to Thursday.” | Finds the task and moves it to the new day after any required review. |
+| “Help me prepare for Friday’s presentation.” | Breaks the goal into steps you can put on the calendar. |
+| “How many of today’s tasks are complete?” | Counts the completed tasks scheduled for today. |
+| “What did I finish today?” | Names tasks you checked off today in your time zone, even if they were scheduled earlier. |
+
+In **chat**, you review proposed edits before applying them. In **voice**, most edits save immediately. Orion asks before deleting anything in either mode. Use **Undo** to reverse a supported change.
 
 <img src=".github/readme/divider.svg" width="100%" alt="">
 
-## 💻 Desktop app
+## Desktop app
 
-Get the Windows and Mac apps from the **[latest release](https://github.com/mohithnikesh1/flowly-web/releases/latest)**. The login page also offers the right one for your computer.
+[Windows x64 installer](https://github.com/mohithnikesh1/flowly-web/releases/download/v0.1.1/Flowly_0.1.1_x64-setup.exe) · [Mac disk image for Intel and Apple silicon](https://github.com/mohithnikesh1/flowly-web/releases/download/v0.1.1/Flowly_0.1.1_universal.dmg) · [All releases](https://github.com/mohithnikesh1/flowly-web/releases)
 
-> [!NOTE]
-> These are test builds and are not signed yet.
-> - **Windows** may say the publisher is unknown: choose **More info**, then **Run anyway**.
-> - **Mac** may block it the first time: **System Settings → Privacy & Security → Open Anyway**.
+These are unsigned test builds. Windows or macOS may display a publisher warning. The desktop app loads the hosted planner, so it needs an internet connection. Website updates reach the desktop app when it reloads.
 
-<img src=".github/readme/divider.svg" width="100%" alt="">
+## Run locally
 
-## 🛠️ How it's built
+The website uses plain HTML, CSS and JavaScript. No build step is required. From the repository root, start a local server and open [127.0.0.1:8765](http://127.0.0.1:8765/).
+
+```powershell
+python -m http.server 8765 --bind 127.0.0.1
+```
+
+> [!IMPORTANT]
+> The checked-in [configuration](config.js) connects to Flowly’s live Supabase project. Signing in, editing a planner or using Orion locally affects the account you use.
+
+Run the frontend tests with Node.js 22 or newer.
+
+```powershell
+node --test "tests/*.test.*"
+```
+
+## How it works
 
 ```mermaid
 flowchart LR
-    A["🌐 Website<br/>GitHub Pages"] -->|login and your data| B["🗄️ Supabase<br/>database and sign-in"]
-    A -->|ask Orion| C["⚡ Orion's server side<br/>Supabase Edge Functions"]
-    C --> D["🧠 OpenAI"]
-    E["💻 Desktop app<br/>Tauri"] -->|opens| A
+    D["Desktop · Tauri"] -->|loads| W["Flowly web app · GitHub Pages"]
+    W -->|sign-in and planner data| S["Supabase Auth and Postgres"]
+    W -->|Orion chat and voice| F["Supabase Edge Functions"]
+    F -->|reads planner context| S
+    F --> O["OpenAI"]
 ```
 
-- **The site:** plain HTML, CSS and JavaScript with no build step, served by GitHub Pages.
-- **Login, data and Orion's server side:** run on Supabase. Row-level security keeps each person's data their own.
-- **No secrets here.** `config.js` holds only Supabase's publishable key, which is meant to be public. The AI key stays on the server.
-- **`desktop/`:** the desktop app (Tauri), built by `.github/workflows/desktop.yml`.
-- **`tests/`:** the site's tests. Run them with Node 22 or newer:
-
-  ```powershell
-  node --test "tests/*.test.*"
-  ```
-
-- **Try it on your own computer:** serve this folder, then open http://127.0.0.1:8765/
-
-  ```powershell
-  python -m http.server 8765 --bind 127.0.0.1
-  ```
+- GitHub Pages serves [the homepage and login form](index.html) and [the planner](app.html). The [entry script](landing/entry.js) selects the first screen.
+- The [Tauri desktop app](desktop/) loads the same frontend. [GitHub Actions](.github/workflows/desktop.yml) builds the installers.
+- Supabase handles sign-in and stores planner data. Its Edge Functions handle Orion chat and voice. The browser uses a publishable Supabase key. The OpenAI key stays on the server.
 
 <div align="center">
 <br>
 <img src="brand/flowly-symbol-dark.png#gh-dark-mode-only" alt="" width="44">
 <img src="brand/flowly-symbol-light.png#gh-light-mode-only" alt="" width="44">
 <br>
-<sub>Made with care. Plan a little, do a little, every day.</sub>
+<a href="https://mohithnikesh1.github.io/flowly-web/">Open Flowly</a> · <a href="https://github.com/mohithnikesh1/flowly-web/releases/latest">Latest release</a>
 </div>
