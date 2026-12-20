@@ -11,9 +11,7 @@
 <br>
 
 <a href="https://mohithnikesh1.github.io/flowly-web/"><img src=".github/readme/btn-open.svg" alt="Open Flowly" height="52"></a>&nbsp;<a href="https://github.com/mohithnikesh1/flowly-web/releases/download/v0.1.1/Flowly_0.1.1_x64-setup.exe"><img src=".github/readme/btn-windows.svg" alt="Download Flowly for Windows x64" height="52"></a>&nbsp;<a href="https://github.com/mohithnikesh1/flowly-web/releases/download/v0.1.1/Flowly_0.1.1_universal.dmg"><img src=".github/readme/btn-mac.svg" alt="Download Flowly for macOS" height="52"></a>
-
-<br><br>
-
+<br>
 <sub>Windows and Mac downloads are unsigned v0.1.1 test builds. <a href="https://github.com/mohithnikesh1/flowly-web/releases/latest">Latest release</a></sub>
 
 </div>
@@ -88,14 +86,7 @@ node --test "tests/*.test.*"
 
 ## How it works
 
-```mermaid
-flowchart LR
-    D["Desktop · Tauri"] -->|loads| W["Flowly web app · GitHub Pages"]
-    W -->|sign-in and planner data| S["Supabase Auth and Postgres"]
-    W -->|Orion chat and voice| F["Supabase Edge Functions"]
-    F -->|reads planner context| S
-    F --> O["OpenAI"]
-```
+![The Tauri desktop app loads Flowly from GitHub Pages. The web app uses Supabase for sign-in and planner data. Orion’s Edge Functions read planner context and call OpenAI.](.github/readme/architecture.svg)
 
 - GitHub Pages serves [the homepage and login form](index.html) and [the planner](app.html). The [entry script](landing/entry.js) selects the first screen.
 - The [Tauri desktop app](desktop/) loads the same frontend. [GitHub Actions](.github/workflows/desktop.yml) builds the installers.
